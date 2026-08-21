@@ -1,12 +1,15 @@
-# This file configures the analyzer, which statically analyzes Dart code to
-# check for errors, warnings, and lints.
+# Настройка анализатора Dart.
 #
-# The issues identified by the analyzer are surfaced in the UI of Dart-enabled
-# IDEs (https://dart.dev/tools#ides-and-editors). The analyzer can also be
-# invoked from the command line by running `flutter analyze`.
+# Базовый набор flutter_lints подключён и теперь действительно работает: раньше
+# он был указан здесь, но отсутствовал в зависимостях, и правила молча не
+# применялись.
+#
+# Часть правил выключена намеренно. Проект пришёл с устоявшимся стилем — имена
+# файлов в camelCase, сложение строк плюсом, конструкторы без const. Это не
+# ошибки, и переписывать сто тысяч строк ради них незачем: полторы тысячи
+# сообщений о стиле просто прячут настоящие проблемы. Оставлены правила,
+# которые ловят поломки, а не оформление.
 
-# The following line activates a set of recommended lints for Flutter apps,
-# packages, and plugins designed to encourage good coding practices.
 analyzer:
   exclude:
     - build/**
@@ -16,23 +19,58 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # Пакеты, взятые со стороны и правленные под проект. Их стиль не наш.
+    - packages/**
+    - lib/**/*.g.dart
+
+  errors:
+    # Мёртвый и лишний код накапливается незаметно, а потом мешает читать.
+    unused_import: warning
+    unused_local_variable: warning
+    unused_field: warning
+    dead_code: warning
+    # Пропущенный super в dispose или initState — это утечка или сломанный
+    # жизненный цикл виджета.
+    must_call_super: warning
+    # Проверка на null там, где null быть не может, обычно означает, что автор
+    # ошибся в том, какое значение здесь на самом деле.
+    dead_null_aware_expression: warning
+    invalid_null_aware_operator: warning
+
 include: package:flutter_lints/flutter.yaml
 
 linter:
-  # The lint rules applied to this project can be customized in the
-  # section below to disable rules from the `package:flutter_lints/flutter.yaml`
-  # included above or to enable additional rules. A list of all available lints
-  # and their documentation is published at
-  # https://dart-lang.github.io/linter/lints/index.html.
-  #
-  # Instead of disabling a lint rule for the entire project in the
-  # section below, it can also be suppressed for a single line of code
-  # or a specific dart file by using the `// ignore: name_of_lint` and
-  # `// ignore_for_file: name_of_lint` syntax on the line or in the file
-  # producing the lint.
   rules:
-    # avoid_print: false  # Uncomment to disable the `avoid_print` rule
-    # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
-
-# Additional information about this file can be found at
-# https://dart.dev/guides/language/analysis-options
+    # Оформление, расходящееся со стилем проекта.
+    prefer_const_constructors: false
+    prefer_const_constructors_in_immutables: false
+    prefer_const_literals_to_create_immutables: false
+    prefer_const_declarations: false
+    prefer_interpolation_to_compose_strings: false
+    curly_braces_in_flow_control_structures: false
+    file_names: false
+    unnecessary_this: false
+    unnecessary_new: false
+    use_super_parameters: false
+    avoid_init_to_null: false
+    sort_child_properties_last: false
+    constant_identifier_names: false
+    library_private_types_in_public_api: false
+    prefer_if_null_operators: false
+    prefer_is_empty: false
+    prefer_final_fields: false
+    non_constant_identifier_names: false
+    avoid_function_literals_in_foreach_calls: false
+    no_leading_underscores_for_local_identifiers: false
+    unnecessary_string_interpolations: false
+    unnecessary_brace_in_string_interps: false
+    prefer_adjacent_string_concatenation: false
+    unnecessary_to_list_in_spreads: false
+    avoid_unnecessary_containers: false
+    sized_box_for_whitespace: false
+    use_key_in_widget_constructors: false
+    empty_constructor_bodies: false
+    slash_for_doc_comments: false
+    # Отладочный вывод в этом проекте — рабочий инструмент: он собирается в
+    # журнал, который видно на экране отладки.
+    avoid_print: false

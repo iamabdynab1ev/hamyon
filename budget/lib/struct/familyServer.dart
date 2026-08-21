@@ -112,6 +112,11 @@ class FamilyServer {
   static const String ownerRole = "owner";
   static const Duration _timeout = Duration(seconds: 30);
 
+  // Сюда приложение подставляет показ сообщения о том, что вход сброшен.
+  // Показывать его отсюда напрямую нельзя: этот файл про сеть, а не про экран,
+  // и в тестах никакого экрана нет.
+  static void Function()? onSessionExpired;
+
   static String get baseUrl =>
       (appStateSettings["familyServerUrl"] ?? "").toString().trim();
 
@@ -213,15 +218,23 @@ class FamilyServer {
   // Возвращает ссылку на загруженный файл. Её сохраняют в заметке операции,
   // поэтому она должна открываться браузером без токена — сервер отдаёт файл
   // по случайному ключу внутри самой ссылки.
+  //
+  // Собираем ссылку из адреса, на который вошли. Сервер знает только путь: он
+  // видит адрес из заголовка запроса, а заголовок присылает клиент, и доверять
+  // ему нельзя. Готовый адрес сервер отдаёт, только если его задали настройкой.
   static Future<String> uploadAttachment(String name, List<int> bytes) async {
     final dynamic body = await _request(
         "POST", "attachments?name=${Uri.encodeQueryComponent(name)}",
         rawBody: bytes);
+
     final String url = body?["url"]?.toString() ?? "";
-    if (url.isEmpty) {
+    if (url.isNotEmpty) return url;
+
+    final String path = body?["path"]?.toString() ?? "";
+    if (path.isEmpty) {
       throw FamilyServerException("Сервер не вернул ссылку на файл");
     }
-    return url;
+    return baseUrl + path;
   }
 
   static Future<void> deleteFile(String name) async {
@@ -287,8 +300,19 @@ class FamilyServer {
     }
 
     if (response.statusCode >= 400) {
-      throw FamilyServerException(_errorMessage(response),
+      final FamilyServerException failure = FamilyServerException(
+          _errorMessage(response),
           statusCode: response.statusCode);
+
+      // Токен живёт месяц, а участника могли и исключить. Дальше каждый запрос
+      // всё равно получал бы отказ, поэтому вход сбрасываем сразу: приложение
+      // возвращается к своей базе и просит войти заново, вместо того чтобы
+      // молча не синхронизироваться неделями.
+      if (withAuth && failure.isUnauthorized) {
+        await signOut();
+        onSessionExpired?.call();
+      }
+      throw failure;
     }
     return response;
   }

@@ -1,7 +1,6 @@
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/functions.dart';
 import 'package:hamyon/pages/addAssociatedTitlePage.dart';
-import 'package:hamyon/pages/editBudgetPage.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/animatedExpanded.dart';

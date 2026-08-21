@@ -14,6 +14,11 @@ String globalAppName = "Hamyon";
 // отправляют. Появится домен — достаточно заполнить здесь.
 String globalAppWebsite = "";
 
+// Адрес для писем и адрес веб-версии. Пока пусто — те места в интерфейсе, где
+// они показывались, просто не показываются. Раньше там стояли почта и сайт
+// прежнего автора: письма о переводах и отчёты об ошибках уходили бы ему.
+String globalAppContactEmail = "";
+
 Map<String, dynamic> languageNamesJSON = {};
 loadLanguageNamesJSON() async {
   languageNamesJSON = await json

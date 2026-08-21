@@ -1,7 +1,9 @@
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/functions.dart';
+import 'package:hamyon/struct/currencyFunctions.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
+import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/framework/pageFramework.dart';
 import 'package:hamyon/widgets/settingsContainers.dart';
 import 'package:hamyon/widgets/textWidgets.dart';
@@ -13,6 +15,10 @@ import 'package:flutter/material.dart';
 // операции всех родных, поэтому всё считается локально, без обращений к серверу.
 // Разделение по людям опирается на поле автора, которое проставляется при
 // создании операции.
+
+// Переводы между счетами лежат в служебной категории с этим ключом — так их
+// заводит createCorrectionTransaction.
+const String balanceCorrectionCategoryPk = "0";
 
 enum DashboardPeriod { month, quarter, year }
 
@@ -29,6 +35,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
   DashboardTotals? previous;
   Map<String, String> categoryNames = {};
   bool isLoading = true;
+  String loadError = "";
 
   @override
   void initState() {
@@ -62,28 +69,42 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
   }
 
   Future<void> load() async {
-    setState(() => isLoading = true);
+    setState(() {
+      isLoading = true;
+      loadError = "";
+    });
 
+    final AllWallets allWallets =
+        Provider.of<AllWallets>(context, listen: false);
     final DateTimeRange currentRange = rangeFor(period);
     final DateTimeRange previousRange = rangeFor(period, shiftBack: 1);
 
-    final List<Transaction> currentTransactions = await database
-        .getPaidTransactionsInRange(currentRange.start, currentRange.end);
-    final List<Transaction> previousTransactions = await database
-        .getPaidTransactionsInRange(previousRange.start, previousRange.end);
-    final List<TransactionCategory> categories =
-        await database.getAllCategories();
+    try {
+      final List<Transaction> currentTransactions = await database
+          .getPaidTransactionsInRange(currentRange.start, currentRange.end);
+      final List<Transaction> previousTransactions = await database
+          .getPaidTransactionsInRange(previousRange.start, previousRange.end);
+      final List<TransactionCategory> categories =
+          await database.getAllCategories();
 
-    if (!mounted) return;
-    setState(() {
-      current = DashboardTotals.from(currentTransactions);
-      previous = DashboardTotals.from(previousTransactions);
-      categoryNames = {
-        for (TransactionCategory category in categories)
-          category.categoryPk: category.name
-      };
-      isLoading = false;
-    });
+      if (!mounted) return;
+      setState(() {
+        current = DashboardTotals.from(currentTransactions, allWallets);
+        previous = DashboardTotals.from(previousTransactions, allWallets);
+        categoryNames = {
+          for (TransactionCategory category in categories)
+            category.categoryPk: category.name
+        };
+        isLoading = false;
+      });
+    } catch (error) {
+      // Без этого сломавшийся запрос оставлял бы крутящийся кружок навсегда.
+      if (!mounted) return;
+      setState(() {
+        loadError = error.toString();
+        isLoading = false;
+      });
+    }
   }
 
   @override
@@ -114,6 +135,21 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
           const Padding(
             padding: EdgeInsetsDirectional.all(30),
             child: Center(child: CircularProgressIndicator()),
+          )
+        else if (loadError.isNotEmpty || current == null || previous == null)
+          Padding(
+            padding: const EdgeInsetsDirectional.all(20),
+            child: Column(
+              children: [
+                DashboardEmpty(text: "dashboard-load-error".tr()),
+                const SizedBox(height: 10),
+                Button(
+                  label: "retry".tr(),
+                  onTap: load,
+                  expandedLayout: true,
+                ),
+              ],
+            ),
           )
         else
           DashboardBody(
@@ -149,13 +185,26 @@ class DashboardTotals {
 
   double get net => income - expense;
 
-  factory DashboardTotals.from(List<Transaction> transactions) {
+  factory DashboardTotals.from(
+      List<Transaction> transactions, AllWallets allWallets) {
     double income = 0;
     double expense = 0;
     final Map<String, PersonTotals> byPerson = {};
     final Map<String, double> expenseByCategory = {};
 
     for (Transaction transaction in transactions) {
+      // Перевод между своими счетами денег не прибавляет и не убавляет, а в
+      // базе это две обычные операции. Считая их, сводка показывала бы доход и
+      // расход, которых не было.
+      if (transaction.categoryFk == balanceCorrectionCategoryPk) continue;
+
+      // Счета бывают в разных валютах, а складывать нужно в одной — иначе
+      // тысяча сомони и тысяча долларов дадут две тысячи чего-то.
+      final double amount = (transaction.amount *
+              amountRatioToPrimaryCurrencyGivenPk(
+                  allWallets, transaction.walletFk))
+          .abs();
+
       // Операции, заведённые до подключения сервера, автора не имеют — держим их
       // отдельной строкой, а не приписываем кому-то из родных.
       final String person =
@@ -167,21 +216,20 @@ class DashboardTotals {
       totals.count += 1;
 
       if (transaction.income) {
-        income += transaction.amount.abs();
-        totals.income += transaction.amount.abs();
+        income += amount;
+        totals.income += amount;
       } else {
-        expense += transaction.amount.abs();
-        totals.expense += transaction.amount.abs();
+        expense += amount;
+        totals.expense += amount;
         expenseByCategory[transaction.categoryFk] =
-            (expenseByCategory[transaction.categoryFk] ?? 0) +
-                transaction.amount.abs();
+            (expenseByCategory[transaction.categoryFk] ?? 0) + amount;
       }
     }
 
     return DashboardTotals(
       income: income,
       expense: expense,
-      count: transactions.length,
+      count: byPerson.values.fold(0, (sum, person) => sum + person.count),
       byPerson: byPerson,
       expenseByCategory: expenseByCategory,
     );

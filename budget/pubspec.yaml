@@ -67,7 +67,6 @@ dependencies:
   animated_fractionally_sized_box: ^2.0.1
   flutter_local_notifications: ^17.2.1+1
   system_theme: ^3.0.0
-  recaptcha_enterprise_flutter: ^18.5.1
   sliver_tools: ^0.2.12
   reorderable_grid_view:
     git:
@@ -114,6 +113,7 @@ flutter_icons:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_lints: ^3.0.0
   drift_dev: ^2.14.0
   build_runner: ^2.4.7
 

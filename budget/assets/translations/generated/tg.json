@@ -1204,5 +1204,8 @@
   "default-category-charity": "Хайрия ва садақа",
   "default-category-communication": "Алоқа ва интернет",
   "default-category-health": "Саломатӣ",
-  "default-category-education": "Таҳсилот"
+  "default-category-education": "Таҳсилот",
+  "retry": "Аз нав кӯшиш кунед",
+  "dashboard-load-error": "Ҳисоботро бор кардан нашуд",
+  "session-expired": "Ба сервери оила аз нав ворид шавед"
 }

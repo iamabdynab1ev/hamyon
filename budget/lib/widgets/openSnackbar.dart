@@ -2,7 +2,10 @@ import 'package:hamyon/widgets/globalSnackbar.dart';
 import 'package:hamyon/widgets/navigationFramework.dart';
 
 openSnackbar(SnackbarMessage message, {bool postIfQueue = true}) {
-  snackbarKey.currentState!.post(message, postIfQueue: postIfQueue);
+  // Пока интерфейс не поднялся, показывать сообщение негде. Раньше здесь стоял
+  // восклицательный знак, и фоновая задача, успевшая до первого кадра, роняла
+  // приложение на запуске.
+  snackbarKey.currentState?.post(message, postIfQueue: postIfQueue);
   // ScaffoldMessenger.of(context).showSnackBar(
   //   SnackBar(
   //       behavior: SnackBarBehavior.floating,

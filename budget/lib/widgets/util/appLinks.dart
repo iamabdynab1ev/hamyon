@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:hamyon/struct/languageMap.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/functions.dart';
 import 'package:hamyon/pages/addEmailTemplate.dart';

@@ -14,7 +14,11 @@ import 'package:hamyon/widgets/util/onAppResume.dart';
 import 'package:hamyon/widgets/util/watchForDayChange.dart';
 import 'package:hamyon/widgets/watchAllWallets.dart';
 import 'package:hamyon/database/tables.dart';
+import 'package:hamyon/pages/familyServerPage.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
+import 'package:hamyon/struct/familyServer.dart';
+import 'package:hamyon/widgets/openBottomSheet.dart';
+import 'package:hamyon/widgets/openSnackbar.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/struct/notificationsGlobal.dart';
 import 'package:hamyon/widgets/navigationSidebar.dart';
@@ -54,10 +58,11 @@ void main() async {
     await initializeSettings();
     tz.initializeTimeZones();
     final String? locationName = await FlutterTimezone.getLocalTimezone();
-    tz.setLocalLocation(tz.getLocation(locationName ?? "America/New_York"));
+    tz.setLocalLocation(tz.getLocation(locationName ?? "Asia/Dushanbe"));
     iconObjects.sort((a, b) => (a.mostLikelyCategoryName ?? a.icon)
         .compareTo((b.mostLikelyCategoryName ?? b.icon)));
     setHighRefreshRate();
+    listenForExpiredFamilySession();
     runApp(
       DevicePreview(
         enabled: enableDevicePreview,
@@ -173,4 +178,26 @@ class App extends StatelessWidget {
       // ),
     );
   }
+}
+
+
+// Токен живёт месяц, а участника могли и исключить. Клиент сервера в таком
+// случае сбрасывает вход сам, а здесь мы говорим об этом человеку — иначе
+// синхронизация просто тихо перестала бы работать.
+void listenForExpiredFamilySession() {
+  FamilyServer.onSessionExpired = () {
+    openSnackbar(
+      SnackbarMessage(
+        title: "session-expired".tr(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.person_off_outlined
+            : Icons.person_off_rounded,
+        onTap: () {
+          final BuildContext? context = navigatorKey.currentContext;
+          if (context == null) return;
+          openBottomSheet(context, const FamilyServerPage());
+        },
+      ),
+    );
+  };
 }

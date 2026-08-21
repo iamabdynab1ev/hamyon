@@ -9,7 +9,6 @@ import 'package:hamyon/pages/objectivesListPage.dart';
 import 'package:hamyon/struct/currencyFunctions.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/settings.dart';
-import 'package:hamyon/widgets/animatedExpanded.dart';
 import 'package:hamyon/widgets/categoryIcon.dart';
 import 'package:hamyon/widgets/dropdownSelect.dart';
 import 'package:hamyon/widgets/fab.dart';

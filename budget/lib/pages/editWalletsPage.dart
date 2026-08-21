@@ -2,8 +2,6 @@ import 'package:hamyon/colors.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/functions.dart';
 import 'package:hamyon/pages/addWalletPage.dart';
-import 'package:hamyon/pages/editAssociatedTitlesPage.dart';
-import 'package:hamyon/pages/editBudgetPage.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/animatedExpanded.dart';

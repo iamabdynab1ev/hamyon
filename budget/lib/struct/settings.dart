@@ -346,12 +346,14 @@ class TranslationsHelp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (globalAppContactEmail.isEmpty) return const SizedBox.shrink();
+
     return Tappable(
       onTap: () {
-        openUrl('mailto:dapperappdeveloper@gmail.com');
+        openUrl('mailto:' + globalAppContactEmail);
       },
       onLongPress: () {
-        copyToClipboard("dapperappdeveloper@gmail.com");
+        copyToClipboard(globalAppContactEmail);
       },
       color: backgroundColor ??
           Theme.of(context).colorScheme.secondaryContainer.withOpacity(0.7),
@@ -388,7 +390,7 @@ class TranslationsHelp extends StatelessWidget {
                     ),
                   ),
                   TextSpan(
-                    text: 'dapperappdeveloper@gmail.com',
+                    text: globalAppContactEmail,
                     style: TextStyle(
                       decoration: TextDecoration.underline,
                       decorationStyle: TextDecorationStyle.solid,

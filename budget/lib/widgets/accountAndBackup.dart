@@ -8,6 +8,7 @@ import 'package:hamyon/pages/aboutPage.dart';
 import 'package:hamyon/pages/accountsPage.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/settings.dart';
+import 'package:hamyon/struct/languageMap.dart';
 import 'package:hamyon/struct/syncStorage.dart';
 import 'package:hamyon/struct/syncStorage.dart';
 import 'package:hamyon/struct/shareBudget.dart';
@@ -814,13 +815,13 @@ class _BackupManagementState extends State<BackupManagement> {
               : "overwrite-warning".tr(),
       child: Column(
         children: [
-          widget.isClientSync && kIsWeb == false
+          widget.isClientSync && kIsWeb == false && globalAppWebsite.isNotEmpty
               ? Row(
                   children: [
                     Expanded(
                       child: AboutInfoBox(
                         title: "web-app".tr(),
-                        link: "https://budget-track.web.app/",
+                        link: globalAppWebsite,
                         color: appStateSettings["materialYou"]
                             ? Theme.of(context).colorScheme.secondaryContainer
                             : getColor(context, "lightDarkAccentHeavyLight"),

@@ -1204,5 +1204,8 @@
   "default-category-charity": "Charity",
   "default-category-communication": "Phone & Internet",
   "default-category-health": "Health",
-  "default-category-education": "Education"
+  "default-category-education": "Education",
+  "retry": "Try again",
+  "dashboard-load-error": "Could not load the summary",
+  "session-expired": "Sign in to the family server again"
 }

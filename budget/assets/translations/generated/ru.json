@@ -1204,5 +1204,8 @@
   "default-category-charity": "Помощь и садака",
   "default-category-communication": "Связь и интернет",
   "default-category-health": "Здоровье",
-  "default-category-education": "Образование"
+  "default-category-education": "Образование",
+  "retry": "Повторить",
+  "dashboard-load-error": "Не удалось загрузить сводку",
+  "session-expired": "Войдите на семейный сервер заново"
 }

@@ -1,49 +1,47 @@
+# Собирает файлы переводов из translations.csv.
+#
+# Источник правды — сам файл translations.csv в этой папке. Прежняя версия
+# скрипта скачивала его из чужой таблицы и затирала местную: узбекский и
+# таджикский пропадали при первом же запуске.
+#
+# Запуск: python3 generate-translations.py
+
 import csv
 import json
 import os
-import requests
 
-dir_path = os.path.dirname(os.path.realpath(__file__)) + "\\"
+directory = os.path.dirname(os.path.realpath(__file__))
+csv_path = os.path.join(directory, "translations.csv")
+output_directory = os.path.join(directory, "generated")
 
-csv_file_name = 'translations.csv'
+print("Читаю", csv_path)
 
-google_sheets_url = 'https://docs.google.com/spreadsheets/d/1QQqt28cmrby6JqxLm-oxUXCuM3alniLJ6IRhcPJDOtk/gviz/tq?tqx=out:csv'
+with open(csv_path, "r", encoding="utf-8") as file:
+    rows = list(csv.reader(file))
 
-print("Downloading CSV...")
+if len(rows) < 3:
+    raise SystemExit("В translations.csv нет строк с переводами")
 
-response = requests.get(google_sheets_url)
-
-if response.status_code == 200:
-    with open(dir_path + csv_file_name, 'wb') as csv_file:
-        csv_file.write(response.content)
-    print('CSV file downloaded successfully')
-else:
-    print('Failed to download CSV - status code: ', response.status_code)
-
-print("Reading", dir_path + csv_file_name)
-
-
-# Read the CSV file
-with open(dir_path + csv_file_name, 'r', encoding='utf-8') as file:
-    reader = csv.reader(file)
-    rows = list(reader)
-
-# Get the header row containing the languages
 languages = rows[0][1:]
+os.makedirs(output_directory, exist_ok=True)
 
-# Generate the output files
-current_lang_index = 1
-for lang in languages:
-    print("Current Language - " + lang)
-    current_lang_data = {}
+for index, language in enumerate(languages, start=1):
+    if language == "":
+        continue
+
+    translations = {}
     for row in rows[2:]:
-        if row[current_lang_index]=="": continue
-        current_lang_data[row[0]] = row[current_lang_index]
+        # Пустая ячейка означает «перевода нет»: easy_localization возьмёт
+        # запасной язык, а пустая строка показалась бы пустым местом в
+        # интерфейсе.
+        if index >= len(row) or row[index] == "":
+            continue
+        translations[row[0]] = row[index]
 
-    # Write the JSON file
-    with open(dir_path + "generated/" + lang + ".json", 'w', encoding='utf-8') as file:
-        json.dump(current_lang_data, file, indent=2, ensure_ascii=False)
+    path = os.path.join(output_directory, language + ".json")
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(translations, file, indent=2, ensure_ascii=False)
 
-    current_lang_index += 1
+    print(language, "-", len(translations), "строк")
 
-print("Done!")
+print("Готово")

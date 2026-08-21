@@ -18,7 +18,6 @@ import 'package:hamyon/struct/uploadAttachment.dart';
 import 'package:hamyon/widgets/accountAndBackup.dart';
 import 'package:hamyon/widgets/navigationFramework.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/categoryIcon.dart';
 import 'package:hamyon/widgets/dropdownSelect.dart';
@@ -50,7 +49,9 @@ import 'package:hamyon/widgets/viewAllTransactionsButton.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
+import 'package:hamyon/struct/familyServer.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'dart:async';
 import 'package:hamyon/colors.dart';
 import 'package:flutter/services.dart' hide TextInput;
@@ -4118,54 +4119,29 @@ class ReorderCategoriesPopup extends StatelessWidget {
   }
 }
 
-String? getFileIdFromUrl(String url) {
-  RegExp regExp = RegExp(r"/d/([a-zA-Z0-9_-]+)");
-  Match? match = regExp.firstMatch(url);
-  if (match != null && match.groupCount >= 1) {
-    return match.group(1)!;
-  } else {
-    return null;
-  }
+// Показывает вложение прямо в операции, не открывая браузер. Файл лежит на
+// сервере семьи и отдаётся по обычной ссылке, поэтому хватает простого
+// запроса — прежде здесь был отдельный путь через Google Drive с входом и
+// разрешениями.
+bool isAttachmentLink(String link) {
+  final String base = FamilyServer.baseUrl;
+  return base.isNotEmpty && link.startsWith(base + "/a/");
 }
 
-Future<List<int>?> getGoogleDriveFileImageData(String url) async {
+Future<List<int>?> getAttachmentImageData(String url) async {
   dynamic result = await openLoadingPopupTryCatch(
     () async {
-      String? fileId = getFileIdFromUrl(url);
-      if (fileId == null) throw ("No file id found!");
-
-      if (googleUser == null) {
-        await signInGoogle(drivePermissionsAttachments: true);
+      final http.Response response = await http
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode >= 400) {
+        throw ("Не удалось загрузить файл (" +
+            response.statusCode.toString() +
+            ")");
       }
-
-      final authHeaders = await googleUser!.authHeaders;
-      final authenticateClient = GoogleAuthClient(authHeaders);
-      drive.DriveApi driveApi = drive.DriveApi(authenticateClient);
-
-      List<int> dataStore = [];
-
-      drive.File fileMetadata =
-          await driveApi.files.get(fileId, $fields: 'size') as drive.File;
-      int totalBytes = int.parse(fileMetadata.size ?? "0");
-
-      dynamic response = await driveApi.files
-          .get(fileId, downloadOptions: drive.DownloadOptions.fullMedia);
-
-      num receivedBytes = 0;
-
-      loadingProgressKey.currentState?.setProgressPercentage(0);
-
-      await for (var data in response.stream) {
-        dataStore.insertAll(dataStore.length, data);
-        receivedBytes += data.length;
-        double progress = receivedBytes / totalBytes;
-        loadingProgressKey.currentState?.setProgressPercentage(progress);
-      }
-      loadingProgressKey.currentState?.setProgressPercentage(0);
-      return dataStore;
+      return response.bodyBytes.toList();
     },
     onError: (error) {
-      loadingProgressKey.currentState?.setProgressPercentage(0);
       print(error);
     },
   );
@@ -4530,7 +4506,7 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                           },
                           extraWidget: Row(
                             children: [
-                              if (link.contains("drive.google.com"))
+                              if (isAttachmentLink(link))
                                 Padding(
                                   padding: const EdgeInsetsDirectional.only(
                                       end: 3, start: 5),
@@ -4542,8 +4518,7 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                                     scale: 1.6,
                                     onTap: () async {
                                       List<int>? result =
-                                          await getGoogleDriveFileImageData(
-                                              link);
+                                          await getAttachmentImageData(link);
                                       if (result == null) {
                                         openUrl(link);
                                       } else {

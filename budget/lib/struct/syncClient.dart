@@ -111,34 +111,14 @@ Future<bool> createSyncBackup(
     });
   }
 
+  // Обмен изменениями идёт через семейный сервер: пока вход не выполнен,
+  // выкладывать файл некуда. Прежде здесь ещё удалялся предыдущий файл этого
+  // устройства — в Drive каждая выгрузка создавала новый. Свой сервер файл
+  // перезаписывает, и удалять ничего не нужно.
   if (isUsingFamilyServer == false) {
-    bool hasSignedIn = false;
-    if (googleUser == null) {
-      hasSignedIn = await signInGoogle(
-        gMailPermissions: false,
-        waitForCompletion: false,
-        silentSignIn: true,
-      );
-    } else {
-      hasSignedIn = true;
-    }
-    if (hasSignedIn == false) {
-      if (changeMadeSync)
-        loadingIndeterminateKey.currentState?.setVisibility(false);
-      return false;
-    }
-
-    // В Drive каждая выгрузка создаёт новый файл, поэтому предыдущий файл этого
-    // устройства нужно убрать. На своём сервере выгрузка его перезаписывает.
-    for (RemoteBackupFile file in await listRemoteBackupFiles()) {
-      if (isCurrentDeviceSyncBackupFile(file.name)) {
-        try {
-          await deleteRemoteBackupFile(file);
-        } catch (e) {
-          print(e.toString());
-        }
-      }
-    }
+    if (changeMadeSync)
+      loadingIndeterminateKey.currentState?.setVisibility(false);
+    return false;
   }
   await createBackup(null,
       silentBackup: true, deleteOldBackups: true, clientIDForSync: clientID);
@@ -182,15 +162,10 @@ Future<dynamic> cancelAndPreventSyncOperation() async {
   return await syncDataCompleter.operation.cancel();
 }
 
+// Вход на семейный сервер держится токеном в настройках, поэтому входить
+// заново при запуске не нужно: достаточно проверить, что он есть.
 Future<bool> runForceSignIn(BuildContext context) async {
-  if (appStateSettings["forceAutoLogin"] == false) return false;
-  if (appStateSettings["hasSignedIn"] == false) return false;
-  return await signInGoogle(
-    gMailPermissions: false,
-    waitForCompletion: false,
-    silentSignIn: true,
-    context: context,
-  );
+  return isUsingFamilyServer;
 }
 
 Future<bool> syncData(BuildContext context) async {
@@ -227,20 +202,8 @@ Future<bool> _syncData(BuildContext context) async {
   canSyncData = false;
 
   if (isUsingFamilyServer == false) {
-    bool hasSignedIn = false;
-    if (googleUser == null) {
-      hasSignedIn = await signInGoogle(
-        gMailPermissions: false,
-        waitForCompletion: false,
-        silentSignIn: true,
-      );
-    } else {
-      hasSignedIn = true;
-    }
-    if (hasSignedIn == false) {
-      canSyncData = true;
-      return false;
-    }
+    canSyncData = true;
+    return false;
   }
 
   await createSyncBackup();

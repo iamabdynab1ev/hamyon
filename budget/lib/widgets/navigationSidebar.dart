@@ -15,6 +15,7 @@ import 'package:hamyon/widgets/util/showDatePicker.dart';
 import 'package:hamyon/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
+import 'package:hamyon/pages/familyServerPage.dart';
 import 'package:flutter/material.dart';
 import 'package:hamyon/colors.dart';
 import 'package:timer_builder/timer_builder.dart';
@@ -303,7 +304,7 @@ class NavigationSidebarState extends State<NavigationSidebar> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               SizedBox(height: 40),
-                              GoogleAccountLoginButton(
+                              FamilyServerLoginButton(
                                 navigationSidebarButton: true,
                                 isButtonSelected: selectedIndex == 8,
                               ),

@@ -1,14 +1,12 @@
 import 'package:hamyon/struct/familyServer.dart';
-import 'package:hamyon/widgets/accountAndBackup.dart';
-import 'package:googleapis/drive/v3.dart' as drive;
 
-// Файлы синхронизации могут лежать в двух местах: в Google Drive пользователя
-// или на своём сервере семьи. Обмен устроен одинаково — выложить свой файл
-// изменений и забрать чужие, — поэтому остальной код работает через эти функции
-// и не знает, какое хранилище используется.
+// Устройства обмениваются изменениями через свой сервер семьи: каждое
+// выкладывает свой файл, остальные его забирают. Остальной код работает через
+// эти функции и про устройство хранилища ничего не знает.
 //
-// Свой сервер имеет приоритет: если на него выполнен вход, значит семья
-// сознательно перешла на него, и лезть в Drive уже не нужно.
+// Раньше здесь была вторая ветка — Google Drive. Она осталась от прежнего
+// владельца проекта: ключи доступа были выписаны на него, поэтому вход в
+// Google не мог пройти ни у кого, и ветка никогда не выполнялась.
 
 bool get isUsingFamilyServer => FamilyServer.isSignedIn;
 
@@ -23,8 +21,7 @@ class RemoteBackupFile {
 
   final String name;
 
-  // В Drive файл адресуется идентификатором, на своём сервере — именем.
-  // Для остального кода это просто непрозрачная ссылка на файл.
+  // Файл адресуется именем. Для остального кода это непрозрачная ссылка.
   final String id;
 
   final DateTime modifiedTime;
@@ -33,69 +30,39 @@ class RemoteBackupFile {
 }
 
 Future<List<RemoteBackupFile>> listRemoteBackupFiles() async {
-  if (isUsingFamilyServer) {
-    final List<FamilySyncFile> files = await FamilyServer.listFiles();
-    return [
-      for (FamilySyncFile file in files)
-        RemoteBackupFile(
-          name: file.name,
-          id: file.name,
-          modifiedTime: file.updatedAt,
-          sizeBytes: file.sizeBytes,
-          ownerName: file.ownerName,
-        )
-    ];
-  }
+  if (isUsingFamilyServer == false) return [];
 
-  final (drive.DriveApi? driveApi, List<drive.File>? files) =
-      await getDriveFiles();
-  if (driveApi == null || files == null) return [];
+  final List<FamilySyncFile> files = await FamilyServer.listFiles();
   return [
-    for (drive.File file in files)
-      if (file.name != null && file.id != null)
-        RemoteBackupFile(
-          name: file.name!,
-          id: file.id!,
-          modifiedTime: file.modifiedTime?.toLocal() ?? DateTime(0),
-          sizeBytes: int.tryParse(file.size ?? "") ?? 0,
-        )
+    for (FamilySyncFile file in files)
+      RemoteBackupFile(
+        name: file.name,
+        id: file.name,
+        modifiedTime: file.updatedAt,
+        sizeBytes: file.sizeBytes,
+        ownerName: file.ownerName,
+      )
   ];
 }
 
 Future<List<int>> downloadRemoteBackupFile(RemoteBackupFile file) async {
-  if (isUsingFamilyServer) {
-    return await FamilyServer.downloadFile(file.name);
-  }
-
-  final (drive.DriveApi? driveApi, _) = await getDriveFiles();
-  if (driveApi == null) throw "Failed to login to Google Drive";
-
-  final drive.Media response = await driveApi.files
-          .get(file.id, downloadOptions: drive.DownloadOptions.fullMedia)
-      as drive.Media;
-
-  final List<int> bytes = [];
-  await for (final List<int> chunk in response.stream) {
-    bytes.addAll(chunk);
-  }
-  return bytes;
+  _requireFamilyServer();
+  return await FamilyServer.downloadFile(file.name);
 }
 
 Future<void> uploadRemoteBackupFile(String name, List<int> bytes) async {
-  if (isUsingFamilyServer) {
-    await FamilyServer.uploadFile(name, bytes);
-    return;
-  }
-  throw "uploadRemoteBackupFile is only used by the family server transport";
+  _requireFamilyServer();
+  await FamilyServer.uploadFile(name, bytes);
 }
 
 Future<void> deleteRemoteBackupFile(RemoteBackupFile file) async {
-  if (isUsingFamilyServer) {
-    await FamilyServer.deleteFile(file.name);
-    return;
-  }
+  _requireFamilyServer();
+  await FamilyServer.deleteFile(file.name);
+}
 
-  final (drive.DriveApi? driveApi, _) = await getDriveFiles();
-  if (driveApi == null) return;
-  await deleteBackup(driveApi, file.id);
+void _requireFamilyServer() {
+  if (isUsingFamilyServer) return;
+  // Молчаливый возврат здесь означал бы «копия создана», хотя её нет.
+  throw FamilyServerException("Вход на семейный сервер не выполнен",
+      statusCode: 401);
 }

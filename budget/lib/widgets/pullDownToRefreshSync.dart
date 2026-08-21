@@ -1,12 +1,12 @@
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/functions.dart';
 import 'package:hamyon/struct/settings.dart';
-import 'package:hamyon/widgets/accountAndBackup.dart';
 import 'package:hamyon/widgets/navigationFramework.dart';
 import 'package:hamyon/widgets/navigationSidebar.dart';
 import 'package:hamyon/widgets/transactionEntry/swipeToSelectTransactions.dart';
 import 'package:hamyon/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hamyon/struct/syncStorage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:timer_builder/timer_builder.dart';
@@ -16,7 +16,7 @@ bool enableSwipeDownToRefresh(BuildContext context) {
       runningCloudFunctions == false &&
       appStateSettings["hasSignedIn"] != false &&
       appStateSettings["backupSync"] == true &&
-      googleUser != null;
+      isUsingFamilyServer;
   // && getIsFullScreen(context) == false;
 }
 

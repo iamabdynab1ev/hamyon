@@ -1,26 +1,21 @@
 import 'dart:async';
 import 'package:hamyon/colors.dart';
-import 'package:hamyon/database/generatePreviewData.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/functions.dart';
 import 'package:hamyon/main.dart';
 import 'package:hamyon/pages/aboutPage.dart';
-import 'package:hamyon/pages/accountsPage.dart';
+import 'package:hamyon/pages/familyServerPage.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/struct/languageMap.dart';
 import 'package:hamyon/struct/syncStorage.dart';
-import 'package:hamyon/struct/syncStorage.dart';
-import 'package:hamyon/struct/shareBudget.dart';
 import 'package:hamyon/struct/syncClient.dart';
 import 'package:hamyon/widgets/animatedExpanded.dart';
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/exportCSV.dart';
 import 'package:hamyon/widgets/globalSnackbar.dart';
 import 'package:hamyon/widgets/importDB.dart';
-import 'package:hamyon/widgets/moreIcons.dart';
 import 'package:hamyon/widgets/navigationFramework.dart';
-import 'package:hamyon/widgets/navigationSidebar.dart';
 import 'package:hamyon/widgets/openBottomSheet.dart';
 import 'package:hamyon/widgets/openPopup.dart';
 import 'package:hamyon/widgets/openSnackbar.dart';
@@ -33,13 +28,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:googleapis/abusiveexperiencereport/v1.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
-import 'package:googleapis/drive/v3.dart' as drive;
-import 'package:googleapis/gmail/v1.dart' as gMail;
-import 'package:google_sign_in/google_sign_in.dart' as signIn;
-import 'package:http/http.dart' as http;
 import 'package:shimmer/shimmer.dart';
 import 'package:universal_html/html.dart' as html;
 import 'dart:io';
@@ -63,243 +53,6 @@ Future<bool> checkConnection() async {
   return isConnected;
 }
 
-class GoogleAuthClient extends http.BaseClient {
-  final Map<String, String> _headers;
-  final http.Client _client = new http.Client();
-  GoogleAuthClient(this._headers);
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
-    return _client.send(request..headers.addAll(_headers));
-  }
-}
-
-signIn.GoogleSignIn? googleSignIn;
-signIn.GoogleSignInAccount? googleUser;
-
-Future<bool> signInGoogle(
-    {BuildContext? context,
-    bool? waitForCompletion,
-    bool? gMailPermissions,
-    bool? drivePermissionsAttachments,
-    bool? silentSignIn,
-    Function()? next}) async {
-  // bool isConnected = false;
-  if (await checkLockedFeatureIfInDemoMode(context) == false) return false;
-  if (appStateSettings["emailScanning"] == false) gMailPermissions = false;
-
-  try {
-    if (gMailPermissions == true &&
-        googleUser != null &&
-        !(await testIfHasGmailAccess())) {
-      await signOutGoogle();
-      googleSignIn = null;
-      settingsPageStateKey.currentState?.refreshState();
-    } else if (googleUser == null) {
-      googleSignIn = null;
-      settingsPageStateKey.currentState?.refreshState();
-    }
-    //Check connection
-    // isConnected = await checkConnection().timeout(Duration(milliseconds: 2500),
-    //     onTimeout: () {
-    //   throw ("There was an error checking your connection");
-    // });
-    // if (isConnected == false) {
-    //   if (context != null) {
-    //     openSnackbar(context, "Could not connect to network",
-    //         backgroundColor: lightenPastel(Theme.of(context).colorScheme.error,
-    //             amount: 0.6));
-    //   }
-    //   return false;
-    // }
-
-    if (waitForCompletion == true && context != null) openLoadingPopup(context);
-    if (googleUser == null) {
-      List<String> scopes = [
-        // See https://github.com/flutter/flutter/issues/155490 and https://github.com/flutter/flutter/issues/155429
-        // Once an account is logged in with these scopes, they are not needed
-        // So we will keep these to apply for all users to prevent errors, especially on silent sign in
-        "https://www.googleapis.com/auth/userinfo.profile",
-        "https://www.googleapis.com/auth/userinfo.email",
-        drive.DriveApi.driveAppdataScope,
-        ...(drivePermissionsAttachments == true
-            ? [drive.DriveApi.driveFileScope]
-            : []),
-        ...(gMailPermissions == true
-            ? [
-                gMail.GmailApi.gmailReadonlyScope,
-                gMail.GmailApi
-                    .gmailModifyScope //We do this so the emails can be marked read
-              ]
-            : [])
-      ];
-      // Идентификатор клиента для iOS брался из настроек чужого проекта Firebase.
-      // Своего проекта нет, поэтому вход через Google на iOS недоступен — семья
-      // работает через собственный сервер.
-      googleSignIn = signIn.GoogleSignIn.standard(scopes: scopes);
-      // googleSignIn?.currentUser?.clearAuthCache();
-
-      final signIn.GoogleSignInAccount? account = silentSignIn == true
-          ?
-          // kIsWeb
-          //     ? await googleSignIn?.signInSilently()
-          // Google Sign-in silent on web no longer gives access to the scopes
-          // https://pub.dev/packages/google_sign_in_web#differences-between-google-identity-services-sdk-and-google-sign-in-for-web-sdk
-          // await googleSignIn?.signInSilently().then((value) async {
-          //     return await googleSignIn?.signIn();
-          //   })
-          // Currently we do not use silent sign in anymore, as it does not allow any access
-          // to GDrive or other tools, so there is no point to get the username/email form silent
-          kIsWeb
-              ? await googleSignIn?.signIn()
-              : await googleSignIn?.signInSilently()
-          : await googleSignIn?.signIn();
-
-      if (account != null) {
-        // print("ACCOUNT");
-        // print(account);
-        googleUser = account;
-        await updateSettings("currentUserEmail", googleUser?.email ?? "",
-            updateGlobalState: false);
-      } else {
-        throw ("Login failed");
-      }
-    }
-    if (waitForCompletion == true && context != null) popRoute(context);
-    if (next != null) next();
-
-    if (appStateSettings["hasSignedIn"] == false) {
-      await updateSettings("hasSignedIn", true, updateGlobalState: false);
-    }
-
-    refreshUIAfterLoginChange();
-    return true;
-  } catch (e) {
-    print(e);
-    if (waitForCompletion == true && context != null) popRoute(context);
-    openSnackbar(
-      SnackbarMessage(
-        title: "sign-in-error".tr(),
-        description: "sign-in-error-description".tr(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.error_outlined
-            : Icons.error_rounded,
-        timeout: Duration(milliseconds: 3400),
-        onTap: () => signInGoogle(
-          context: context,
-          drivePermissionsAttachments: drivePermissionsAttachments,
-          gMailPermissions: gMailPermissions,
-          next: next,
-          silentSignIn: false,
-          waitForCompletion: waitForCompletion,
-        ),
-      ),
-    );
-    googleUser = null;
-    await updateSettings("currentUserEmail", "", updateGlobalState: false);
-    if (runningCloudFunctions) {
-      errorSigningInDuringCloud = true;
-    } else {
-      await updateSettings("hasSignedIn", false, updateGlobalState: false);
-    }
-    refreshUIAfterLoginChange();
-    throw ("Error signing in");
-  }
-}
-
-void refreshUIAfterLoginChange() {
-  sidebarStateKey.currentState?.refreshState();
-  accountsPageStateKey.currentState?.refreshState();
-  settingsGoogleAccountLoginButtonKey.currentState?.refreshState();
-}
-
-Future<bool> testIfHasGmailAccess() async {
-  print("TESTING GMAIL");
-  try {
-    final authHeaders = await googleUser!.authHeaders;
-    final authenticateClient = GoogleAuthClient(authHeaders);
-    gMail.GmailApi gmailApi = gMail.GmailApi(authenticateClient);
-    gMail.ListMessagesResponse results = await gmailApi.users.messages
-        .list(googleUser!.id.toString(), maxResults: 1);
-  } catch (e) {
-    print(e.toString());
-    print("NO GMAIL");
-    return false;
-  }
-  return true;
-}
-
-Future<bool> signOutGoogle() async {
-  await googleSignIn?.signOut();
-  googleUser = null;
-  await updateSettings("currentUserEmail", "", updateGlobalState: false);
-  await updateSettings("hasSignedIn", false, updateGlobalState: false);
-  refreshUIAfterLoginChange();
-  print("Signedout");
-  return true;
-}
-
-Future<bool> refreshGoogleSignIn() async {
-  await signOutGoogle();
-  await signInGoogle(silentSignIn: kIsWeb ? false : true);
-  return true;
-}
-
-Future<bool> signInAndSync(BuildContext context,
-    {required dynamic Function() next}) async {
-  dynamic result = true;
-  if (getPlatform() == PlatformOS.isIOS &&
-      appStateSettings["hasSignedIn"] != true) {
-    result = await openPopup(
-      null,
-      icon: appStateSettings["outlinedIcons"]
-          ? Icons.badge_outlined
-          : Icons.badge_rounded,
-      title: "backups".tr(),
-      description: "google-drive-backup-disclaimer".tr(),
-      onSubmitLabel: "continue".tr(),
-      onSubmit: () {
-        popRoute(null, true);
-      },
-      onCancel: () {
-        popRoute(null);
-      },
-      onCancelLabel: "cancel".tr(),
-    );
-  }
-
-  if (result != true) return false;
-  loadingIndeterminateKey.currentState?.setVisibility(true);
-  try {
-    await signInGoogle(
-      context: context,
-      waitForCompletion: false,
-      next: next,
-    );
-    if (appStateSettings["username"] == "" && googleUser != null) {
-      await updateSettings("username", googleUser?.displayName ?? "",
-          pagesNeedingRefresh: [0], updateGlobalState: false);
-    }
-    if (googleUser != null) {
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-      await syncData(context);
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-      await syncPendingQueueOnServer();
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-      await getCloudBudgets();
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-      await createBackupInBackground(context);
-    } else {
-      throw ("cannot sync data - user not logged in");
-    }
-    loadingIndeterminateKey.currentState?.setVisibility(false);
-    return true;
-  } catch (e) {
-    print("Error syncing data after login!");
-    print(e.toString());
-    loadingIndeterminateKey.currentState?.setVisibility(false);
-    return false;
-  }
-}
-
 Future<void> createBackupInBackground(context) async {
   if (appStateSettings["hasSignedIn"] == false) return;
   if (errorSigningInDuringCloud == true) return;
@@ -319,19 +72,7 @@ Future<void> createBackupInBackground(context) async {
         nextPlannedBackup.millisecondsSinceEpoch) {
       print("auto backing up");
 
-      bool hasSignedIn = false;
-      if (googleUser == null) {
-        hasSignedIn = await signInGoogle(
-            context: context,
-            gMailPermissions: false,
-            waitForCompletion: false,
-            silentSignIn: true);
-      } else {
-        hasSignedIn = true;
-      }
-      if (hasSignedIn == false) {
-        return;
-      }
+      if (isUsingFamilyServer == false) return;
       await createBackup(context, silentBackup: true, deleteOldBackups: true);
     } else {
       print("backup already made today");
@@ -423,24 +164,7 @@ Future<void> createBackup(
         ? getCurrentDeviceSyncBackupFileName(clientIDForSync: clientIDForSync)
         : "db-v$schemaVersionGlobal-${getCurrentDeviceName()}.sqlite";
 
-    if (isUsingFamilyServer) {
-      await uploadRemoteBackupFile(
-          backupFileName, currentDBFileInfo.dbFileBytes);
-    } else {
-      final authHeaders = await googleUser!.authHeaders;
-      final authenticateClient = GoogleAuthClient(authHeaders);
-      final driveApi = drive.DriveApi(authenticateClient);
-
-      var media = new drive.Media(
-          currentDBFileInfo.mediaStream, currentDBFileInfo.dbFileBytes.length);
-
-      var driveFile = new drive.File();
-      driveFile.name = backupFileName;
-      driveFile.modifiedTime = DateTime.now().toUtc();
-      driveFile.parents = ["appDataFolder"];
-
-      await driveApi.files.create(driveFile, uploadMedia: media);
-    }
+    await uploadRemoteBackupFile(backupFileName, currentDBFileInfo.dbFileBytes);
 
     if (clientIDForSync == null)
       openSnackbar(
@@ -463,11 +187,7 @@ Future<void> createBackup(
     if (silentBackup == false || silentBackup == null) {
       loadingIndeterminateKey.currentState?.setVisibility(false);
     }
-    if (e is DetailedApiRequestError && e.status == 401) {
-      await refreshGoogleSignIn();
-    } else if (e is PlatformException) {
-      await refreshGoogleSignIn();
-    } else {
+    {
       openSnackbar(
         SnackbarMessage(
             title: e.toString(),
@@ -511,14 +231,6 @@ Future<void> deleteRecentBackups(context, amountToKeep,
               ? Icons.error_outlined
               : Icons.error_rounded),
     );
-  }
-}
-
-Future<void> deleteBackup(drive.DriveApi driveApi, String fileId) async {
-  try {
-    await driveApi.files.delete(fileId);
-  } catch (e) {
-    openSnackbar(SnackbarMessage(title: e.toString()));
   }
 }
 
@@ -576,172 +288,6 @@ Future<void> loadBackup(BuildContext context, RemoteBackupFile file) async {
               : Icons.error_rounded),
     );
   }
-}
-
-class GoogleAccountLoginButton extends StatefulWidget {
-  const GoogleAccountLoginButton({
-    super.key,
-    this.navigationSidebarButton = false,
-    this.isButtonSelected = false,
-    this.isOutlinedButton = true,
-    this.forceButtonName,
-  });
-  final bool navigationSidebarButton;
-  final bool isButtonSelected;
-  final bool isOutlinedButton;
-  final String? forceButtonName;
-
-  @override
-  State<GoogleAccountLoginButton> createState() =>
-      GoogleAccountLoginButtonState();
-}
-
-class GoogleAccountLoginButtonState extends State<GoogleAccountLoginButton> {
-  void refreshState() {
-    setState(() {});
-  }
-
-  void openPage({VoidCallback? onNext}) {
-    if (widget.navigationSidebarButton) {
-      pageNavigationFrameworkKey.currentState!
-          .changePage(8, switchNavbar: true);
-      appStateKey.currentState?.refreshAppState();
-    } else {
-      if (onNext != null) onNext();
-    }
-  }
-
-  void loginWithSync({VoidCallback? onNext}) {
-    signInAndSync(
-      widget.navigationSidebarButton
-          ? navigatorKey.currentContext ?? context
-          : context,
-      next: () {
-        setState(() {});
-        openPage(onNext: onNext);
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.navigationSidebarButton == true) {
-      return AnimatedSwitcher(
-        duration: Duration(milliseconds: 600),
-        child: googleUser == null
-            ? getPlatform() == PlatformOS.isIOS
-                ? NavigationSidebarButton(
-                    key: ValueKey("login"),
-                    label: "backup".tr(),
-                    icon: MoreIcons.google_drive,
-                    iconScale: 0.87,
-                    onTap: loginWithSync,
-                    isSelected: false,
-                  )
-                : NavigationSidebarButton(
-                    key: ValueKey("login"),
-                    label: "login".tr(),
-                    icon: MoreIcons.google,
-                    onTap: loginWithSync,
-                    isSelected: false,
-                  )
-            : getPlatform() == PlatformOS.isIOS
-                ? NavigationSidebarButton(
-                    key: ValueKey("user"),
-                    label: "backup".tr(),
-                    icon: MoreIcons.google_drive,
-                    iconScale: 0.87,
-                    onTap: openPage,
-                    isSelected: widget.isButtonSelected,
-                  )
-                : NavigationSidebarButton(
-                    key: ValueKey("user"),
-                    label: googleUser!.displayName ?? "",
-                    icon: widget.forceButtonName == null
-                        ? appStateSettings["outlinedIcons"]
-                            ? Icons.person_outlined
-                            : Icons.person_rounded
-                        : MoreIcons.google_drive,
-                    iconScale: widget.forceButtonName == null ? 1 : 0.87,
-                    onTap: openPage,
-                    isSelected: widget.isButtonSelected,
-                  ),
-      );
-    }
-    return googleUser == null
-        ? getPlatform() == PlatformOS.isIOS
-            ? SettingsContainerOpenPage(
-                openPage: AccountsPage(),
-                isOutlined: widget.isOutlinedButton,
-                onTap: (openContainer) {
-                  loginWithSync(onNext: openContainer);
-                },
-                title: widget.forceButtonName ?? "backup".tr(),
-                icon: MoreIcons.google_drive,
-                iconScale: 0.87,
-              )
-            : SettingsContainerOpenPage(
-                openPage: AccountsPage(),
-                isOutlined: widget.isOutlinedButton,
-                onTap: (openContainer) {
-                  loginWithSync(onNext: openContainer);
-                },
-                title: widget.forceButtonName ?? "login".tr(),
-                icon: widget.forceButtonName == null
-                    ? MoreIcons.google
-                    : MoreIcons.google_drive,
-                iconScale: widget.forceButtonName == null ? 1 : 0.87,
-              )
-        : getPlatform() == PlatformOS.isIOS
-            ? SettingsContainerOpenPage(
-                openPage: AccountsPage(),
-                title: widget.forceButtonName ?? "backup".tr(),
-                icon: MoreIcons.google_drive,
-                isOutlined: widget.isOutlinedButton,
-                iconScale: 0.87,
-              )
-            : SettingsContainerOpenPage(
-                openPage: AccountsPage(),
-                title: widget.forceButtonName ?? googleUser!.displayName ?? "",
-                icon: widget.forceButtonName == null
-                    ? appStateSettings["outlinedIcons"]
-                        ? Icons.person_outlined
-                        : Icons.person_rounded
-                    : MoreIcons.google_drive,
-                iconScale: widget.forceButtonName == null ? 1 : 0.87,
-                isOutlined: widget.isOutlinedButton,
-              );
-  }
-}
-
-Future<(drive.DriveApi? driveApi, List<drive.File>?)> getDriveFiles() async {
-  try {
-    final authHeaders = await googleUser!.authHeaders;
-    final authenticateClient = GoogleAuthClient(authHeaders);
-    drive.DriveApi driveApi = drive.DriveApi(authenticateClient);
-
-    drive.FileList fileList = await driveApi.files.list(
-        spaces: 'appDataFolder',
-        $fields: 'files(id, name, modifiedTime, size)');
-    return (driveApi, fileList.files);
-  } catch (e) {
-    if (e is DetailedApiRequestError && e.status == 401) {
-      await refreshGoogleSignIn();
-      return await getDriveFiles();
-    } else if (e is PlatformException) {
-      await refreshGoogleSignIn();
-      return await getDriveFiles();
-    } else {
-      openSnackbar(
-        SnackbarMessage(
-            title: e.toString(),
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.error_outlined
-                : Icons.error_rounded),
-      );
-    }
-  }
-  return (null, null);
 }
 
 class BackupManagement extends StatefulWidget {
@@ -1460,23 +1006,24 @@ Future<bool> saveBackupFileToDevice({
   );
 }
 
+// Напоминание о резервной копии тем, кто ещё не подключил семейный сервер:
+// пока его нет, база живёт только на этом устройстве.
 bool openBackupReminderPopupCheck(BuildContext context) {
-  if ((appStateSettings["currentUserEmail"] == null ||
-          appStateSettings["currentUserEmail"] == "") &&
+  if (isUsingFamilyServer == false &&
       ((appStateSettings["numLogins"] + 1) % 7 == 0) &&
       appStateSettings["canShowBackupReminderPopup"] == true) {
     openPopup(
       context,
-      icon: MoreIcons.google_drive,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.backup_outlined
+          : Icons.backup_rounded,
       iconScale: 0.9,
       title: "backup-your-data-reminder".tr(),
-      description: "backup-your-data-reminder-description".tr() +
-          " " +
-          "google-drive".tr(),
+      description: "backup-your-data-reminder-description".tr(),
       onSubmitLabel: "backup".tr().capitalizeFirst,
       onSubmit: () async {
         popRoute(context);
-        await signInAndSync(context, next: () {});
+        openBottomSheet(context, const FamilyServerPage());
       },
       onCancelLabel: "never".tr().capitalizeFirst,
       onCancel: () async {

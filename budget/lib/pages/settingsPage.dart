@@ -1,6 +1,7 @@
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/database/tables.dart' hide AppSettings;
 import 'package:hamyon/pages/aboutPage.dart';
+import 'package:hamyon/pages/autoTransactionsPageEmail.dart';
 import 'package:hamyon/pages/addTransactionPage.dart';
 import 'package:hamyon/pages/billSplitter.dart';
 import 'package:hamyon/pages/budgetsListPage.dart';
@@ -21,7 +22,6 @@ import 'package:hamyon/widgets/dropdownSelect.dart';
 import 'package:hamyon/widgets/exportDB.dart';
 import 'package:hamyon/widgets/importCSV.dart';
 import 'package:hamyon/widgets/exportCSV.dart';
-import 'package:hamyon/pages/autoTransactionsPageEmail.dart';
 import 'package:hamyon/pages/activityPage.dart';
 import 'package:hamyon/pages/editAssociatedTitlesPage.dart';
 import 'package:hamyon/pages/editBudgetPage.dart';
@@ -228,8 +228,8 @@ class MorePages extends StatelessWidget {
                       : SizedBox.shrink(),
               if (hasSideNavigation == false)
                 Expanded(
-                    child: GoogleAccountLoginButton(
-                  key: settingsGoogleAccountLoginButtonKey,
+                    child: FamilyServerLoginButton(
+                  key: settingsFamilyServerButtonKey,
                 )),
             ],
           ),
@@ -580,16 +580,6 @@ class SettingsPageContent extends StatelessWidget {
         //   icon: appStateSettings["outlinedIcons"] ? Icons.auto_fix_high_outlined : Icons.auto_fix_high_rounded,
         // ),
 
-        appStateSettings["emailScanning"]
-            ? SettingsContainerOpenPage(
-                openPage: AutoTransactionsPageEmail(),
-                title: "auto-email-transactions".tr(),
-                icon: appStateSettings["outlinedIcons"]
-                    ? Icons.mark_email_unread_outlined
-                    : Icons.mark_email_unread_rounded,
-              )
-            : SizedBox.shrink(),
-
         appStateSettings["notificationScanningDebug"] &&
                 getPlatform(ignoreEmulation: true) == PlatformOS.isAndroid
             ? SettingsContainerOpenPage(
@@ -629,9 +619,9 @@ class SettingsPageContent extends StatelessWidget {
 
         ImportDB(),
 
-        GoogleAccountLoginButton(
+        FamilyServerLoginButton(
           isOutlinedButton: false,
-          forceButtonName: "google-drive".tr(),
+          forceButtonName: "family-server".tr(),
         ),
       ],
     );

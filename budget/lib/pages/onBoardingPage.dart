@@ -19,6 +19,8 @@ import 'package:hamyon/widgets/textWidgets.dart';
 import 'package:hamyon/widgets/viewAllTransactionsButton.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hamyon/pages/familyServerPage.dart';
+import 'package:hamyon/struct/familyServer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hamyon/functions.dart';
@@ -463,56 +465,15 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
                         // Let's just use the functionality below this
                         // await signInAndSync(context, next: () {});
 
-                        await signInGoogle(
-                          context: context,
-                          waitForCompletion: false,
-                          next: () {},
-                        );
+                        await openBottomSheet(
+                            context, const FamilyServerPage());
                         if (appStateSettings["username"] == "" &&
-                            googleUser != null) {
+                            FamilyServer.isSignedIn) {
                           updateSettings(
-                              "username", googleUser?.displayName ?? "",
+                              "username", FamilyServer.currentUserName,
                               pagesNeedingRefresh: [0],
                               updateGlobalState: false);
                         }
-                        // If user has sync backups, but no real backups it will show up here
-                        // For now disable restoring of a backup popup, the sync backups will be restored automatically using the function call below
-                        // var result;
-                        // List<drive.File>? files = (await getDriveFiles()).$2;
-                        // if ((files?.length ?? 0) > 0) {
-                        //   result = await openPopup(
-                        //     context,
-                        //     icon: appStateSettings["outlinedIcons"] ? Icons.cloud_sync_outlined : Icons.cloud_sync_rounded,
-                        //     title: "backup-found".tr(),
-                        //     description: "backup-found-description".tr(),
-                        //     onSubmit: () {
-                        //       popRoute(context, true);
-                        //     },
-                        //     onCancel: () {
-                        //       popRoute(context, false);
-                        //     },
-                        //     onSubmitLabel: "restore".tr(),
-                        //     onCancelLabel: "cancel".tr(),
-                        //   );
-                        // }
-                        // if (result == true) {
-                        //   chooseBackup(context, hideDownloadButton: true);
-                        // } else if (result == false && googleUser != null) {
-                        //   openLoadingPopup(context);
-                        //   // set this to true so cloud functions run
-                        //   entireAppLoaded = true;
-                        //   await runAllCloudFunctions(
-                        //     context,
-                        //     forceSignIn: true,
-                        //   );
-                        //   popRoute(context);
-                        //   nextNavigation();
-                        // }
-                        // else {
-                        //   nextNavigation();
-                        // }
-
-                        // set this to true so cloud functions run
                         entireAppLoaded = true;
                         await runAllCloudFunctions(
                           context,

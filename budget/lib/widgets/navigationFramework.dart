@@ -10,7 +10,6 @@ import 'package:hamyon/pages/addCategoryPage.dart';
 import 'package:hamyon/pages/addObjectivePage.dart';
 import 'package:hamyon/pages/addTransactionPage.dart';
 import 'package:hamyon/pages/addWalletPage.dart';
-import 'package:hamyon/pages/autoTransactionsPageEmail.dart';
 import 'package:hamyon/pages/budgetsListPage.dart';
 import 'package:hamyon/pages/editAssociatedTitlesPage.dart';
 import 'package:hamyon/pages/editBudgetPage.dart';
@@ -61,10 +60,11 @@ import 'package:hamyon/widgets/transactionEntry/transactionLabel.dart';
 import 'package:hamyon/widgets/util/checkWidgetLaunch.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/foundation.dart';
+import 'package:hamyon/pages/familyServerPage.dart';
+import 'package:hamyon/struct/syncStorage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_lazy_indexed_stack/flutter_lazy_indexed_stack.dart';
-import 'package:googleapis/drive/v3.dart';
 import 'package:provider/provider.dart';
 // import 'package:feature_discovery/feature_discovery.dart';
 
@@ -283,7 +283,7 @@ GlobalKey<UpcomingOverdueTransactionsState>
 GlobalKey<CreditDebtTransactionsState> creditDebtTransactionsKey = GlobalKey();
 GlobalKey<ProductsState> purchasesStateKey = GlobalKey();
 GlobalKey<AccountsPageState> accountsPageStateKey = GlobalKey();
-GlobalKey<GoogleAccountLoginButtonState> settingsGoogleAccountLoginButtonKey =
+GlobalKey<FamilyServerLoginButtonState> settingsFamilyServerButtonKey =
     GlobalKey();
 GlobalKey<NavigationSidebarState> sidebarStateKey = GlobalKey();
 GlobalKey<GlobalLoadingProgressState> loadingProgressKey = GlobalKey();
@@ -304,11 +304,6 @@ Future<bool> runAllCloudFunctions(BuildContext context,
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await runForceSignIn(context);
     await syncData(context);
-    if (appStateSettings["emailScanningPullToRefresh"] ||
-        entireAppLoaded == false) {
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-      await parseEmailsInBackground(context, forceParse: true);
-    }
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await syncPendingQueueOnServer(); //sync before download
     loadingIndeterminateKey.currentState?.setVisibility(true);
@@ -322,19 +317,8 @@ Future<bool> runAllCloudFunctions(BuildContext context,
     loadingIndeterminateKey.currentState?.setVisibility(false);
     runningCloudFunctions = false;
     canSyncData = true;
-    if (e is DetailedApiRequestError &&
-            e.status == 401 &&
-            forceSignIn == true ||
-        e is PlatformException) {
-      // Request had invalid authentication credentials. Try logging out and back in.
-      // This stems from silent sign-in not providing the credentials for GDrive API for e.g.
-      await refreshGoogleSignIn();
-      runAllCloudFunctions(context);
-    } else {
-      if (kIsWeb && appStateSettings["webForceLoginPopupOnLaunch"] == true) {
-        signOutGoogle();
-      }
-    }
+    // Истёкший или отозванный вход сбрасывает сам клиент сервера и говорит об
+    // этом человеку, поэтому разбирать здесь нечего.
     return false;
   }
   loadingIndeterminateKey.currentState?.setVisibility(false);
@@ -449,11 +433,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
       print("Entire app loaded");
 
       database.watchAllForAutoSync().listen((event) {
-        // Must be logged in to perform an automatic sync - googleUser != null
-        // If we remove this, it will ask the user to login though - but it can be annoying
-        // Users can visually see the last time of sync, especially on web where sign-in is not automatic,
-        // so it shouldn't be an issue
-        if (runningCloudFunctions == false && googleUser != null) {
+        // Синхронизировать можно только после входа на семейный сервер.
+        if (runningCloudFunctions == false && isUsingFamilyServer) {
           createSyncBackup(changeMadeSync: true);
         }
       });

@@ -1,9 +1,13 @@
+import 'package:hamyon/main.dart';
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/framework/pageFramework.dart';
 import 'package:hamyon/widgets/globalSnackbar.dart';
+import 'package:hamyon/widgets/navigationFramework.dart';
+import 'package:hamyon/widgets/navigationSidebar.dart';
+import 'package:hamyon/widgets/openBottomSheet.dart';
 import 'package:hamyon/widgets/openSnackbar.dart';
 import 'package:hamyon/widgets/settingsContainers.dart';
 import 'package:hamyon/widgets/textInput.dart';
@@ -318,6 +322,90 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
         ),
         const SizedBox(height: 20),
       ],
+    );
+  }
+}
+
+// Кнопка входа в семейный сервер. Стоит в боковом меню и в настройках, на месте
+// прежней кнопки входа в Google: показывает, кто вошёл, и открывает страницу
+// семьи. Имя класса состояния используется как ключ в navigationFramework.
+class FamilyServerLoginButton extends StatefulWidget {
+  const FamilyServerLoginButton({
+    super.key,
+    this.navigationSidebarButton = false,
+    this.isButtonSelected = false,
+    this.isOutlinedButton = true,
+    this.forceButtonName,
+  });
+
+  final bool navigationSidebarButton;
+  final bool isButtonSelected;
+  final bool isOutlinedButton;
+  final String? forceButtonName;
+
+  @override
+  State<FamilyServerLoginButton> createState() => FamilyServerLoginButtonState();
+}
+
+class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
+  void refreshState() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> openFamilyServer() async {
+    // В боковом меню кнопка ведёт на страницу учётной записи, как и остальные
+    // его пункты, — иначе разделы открывались бы по-разному.
+    if (widget.navigationSidebarButton) {
+      pageNavigationFrameworkKey.currentState?.changePage(8, switchNavbar: true);
+      appStateKey.currentState?.refreshAppState();
+      return;
+    }
+    await openBottomSheet(context, const FamilyServerPage());
+    refreshState();
+  }
+
+  String get label {
+    if (widget.forceButtonName != null) return widget.forceButtonName!;
+    if (FamilyServer.isSignedIn) return FamilyServer.currentUserName;
+    return "family-server".tr();
+  }
+
+  IconData get icon {
+    if (FamilyServer.isSignedIn) {
+      return appStateSettings["outlinedIcons"]
+          ? Icons.person_outlined
+          : Icons.person_rounded;
+    }
+    return appStateSettings["outlinedIcons"]
+        ? Icons.cloud_outlined
+        : Icons.cloud_rounded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.navigationSidebarButton) {
+      return NavigationSidebarButton(
+        key: ValueKey(FamilyServer.isSignedIn),
+        label: label,
+        icon: icon,
+        onTap: ({VoidCallback? onNext}) => openFamilyServer(),
+        isSelected: widget.isButtonSelected,
+      );
+    }
+
+    if (widget.isOutlinedButton) {
+      return SettingsContainerOutlined(
+        title: label,
+        icon: icon,
+        isExpanded: false,
+        onTap: openFamilyServer,
+      );
+    }
+
+    return SettingsContainer(
+      title: label,
+      icon: icon,
+      onTap: openFamilyServer,
     );
   }
 }

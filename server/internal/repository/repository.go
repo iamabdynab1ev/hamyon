@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"cashew-server/internal/domain"
+	"hamyon/internal/domain"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -169,8 +169,12 @@ func (r *Repository) SetMemberActive(ctx context.Context, familyID, userID strin
 	return nil
 }
 
-func (r *Repository) UpsertSyncFile(ctx context.Context, familyID, userID, name, kind, storageKey string, size int64) error {
-	_, err := r.pool.Exec(ctx,
+// UpsertSyncFile записывает метаданные выложенного файла. Перезаписать чужой
+// файл участник не может: каждое устройство выкладывает только своё, а чужое
+// имя означало бы попытку затереть чужие изменения. Владельцу семьи можно.
+func (r *Repository) UpsertSyncFile(ctx context.Context, familyID, userID, name, kind, storageKey string, size int64, isOwner bool) error {
+	var id string
+	err := r.pool.QueryRow(ctx,
 		`INSERT INTO sync_files (family_id, user_id, name, kind, size_bytes, storage_key)
 		 VALUES ($1, $2, $3, $4, $5, $6)
 		 ON CONFLICT (family_id, name) DO UPDATE
@@ -178,13 +182,35 @@ func (r *Repository) UpsertSyncFile(ctx context.Context, familyID, userID, name,
 		     kind = EXCLUDED.kind,
 		     size_bytes = EXCLUDED.size_bytes,
 		     storage_key = EXCLUDED.storage_key,
-		     updated_at = now()`,
-		familyID, userID, name, kind, size, storageKey,
-	)
+		     updated_at = now()
+		 WHERE sync_files.user_id = EXCLUDED.user_id OR $7
+		 RETURNING id`,
+		familyID, userID, name, kind, size, storageKey, isOwner,
+	).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrForbidden
+	}
 	if err != nil {
 		return fmt.Errorf("repository upsert sync file: %w", err)
 	}
 	return nil
+}
+
+// FamilyStorageUsage считает, сколько места занимают файлы семьи. Имя из
+// excludeSyncName не учитывается: при перезаписи старый файл освобождает место.
+func (r *Repository) FamilyStorageUsage(ctx context.Context, familyID, excludeSyncName string) (int64, error) {
+	var used int64
+	err := r.pool.QueryRow(ctx,
+		`SELECT COALESCE((SELECT SUM(size_bytes) FROM sync_files
+		                   WHERE family_id = $1 AND name <> $2), 0)
+		      + COALESCE((SELECT SUM(size_bytes) FROM attachments
+		                   WHERE family_id = $1), 0)`,
+		familyID, excludeSyncName,
+	).Scan(&used)
+	if err != nil {
+		return 0, fmt.Errorf("repository family storage usage: %w", err)
+	}
+	return used, nil
 }
 
 // SyncFiles возвращает файлы семьи вместе с именем владельца устройства, чтобы

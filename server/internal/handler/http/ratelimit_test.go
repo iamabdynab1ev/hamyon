@@ -1,0 +1,151 @@
+package http
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestLimiterStopsAtTheBurst(t *testing.T) {
+	limit := newLimiter(3, time.Minute)
+
+	for attempt := 1; attempt <= 3; attempt++ {
+		if !limit.allow("papa") {
+			t.Fatalf("attempt %d was refused while still inside the limit", attempt)
+		}
+	}
+	if limit.allow("papa") {
+		t.Fatal("the fourth attempt passed, so the limit does nothing")
+	}
+}
+
+func TestLimiterKeepsKeysApart(t *testing.T) {
+	limit := newLimiter(1, time.Minute)
+
+	if !limit.allow("papa") {
+		t.Fatal("first key was refused")
+	}
+	if limit.allow("papa") {
+		t.Fatal("first key passed twice")
+	}
+	// Перебор с одного адреса не должен закрывать вход остальным.
+	if !limit.allow("mama") {
+		t.Fatal("a different key was refused because of someone else")
+	}
+}
+
+func TestLimiterRefillsOverTime(t *testing.T) {
+	// Окно в 100 мс: за него ведро на 2 попытки опустошается целиком.
+	limit := newLimiter(2, 100*time.Millisecond)
+
+	if !limit.allow("papa") || !limit.allow("papa") {
+		t.Fatal("attempts inside the limit were refused")
+	}
+	if limit.allow("papa") {
+		t.Fatal("the limit was not reached")
+	}
+
+	time.Sleep(120 * time.Millisecond)
+
+	if !limit.allow("papa") {
+		t.Fatal("the bucket did not drain after the window passed")
+	}
+}
+
+func TestLimiterForgetsIdleKeys(t *testing.T) {
+	limit := newLimiter(1, 10*time.Millisecond)
+	limit.allow("papa")
+
+	// Уборка идёт не чаще раза в минуту, поэтому сдвигаем её время назад:
+	// иначе карта росла бы с каждым новым адресом до перезапуска.
+	limit.swept = time.Now().Add(-2 * time.Minute)
+	time.Sleep(20 * time.Millisecond)
+	limit.allow("mama")
+
+	limit.mu.Lock()
+	_, stillThere := limit.buckets["papa"]
+	limit.mu.Unlock()
+
+	if stillThere {
+		t.Fatal("an idle key was kept in memory")
+	}
+}
+
+func TestLimitByIPAnswersWithRetryAfter(t *testing.T) {
+	handler := newTestHandler(t)
+	handler.signInLimiter = newLimiter(1, time.Minute)
+
+	protected := handler.limitByIP(handler.signInLimiter)(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+	call := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+		request.RemoteAddr = "203.0.113.7:5555"
+		recorder := httptest.NewRecorder()
+		protected.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	if got := call().Code; got != http.StatusOK {
+		t.Fatalf("first call returned %d, want 200", got)
+	}
+
+	second := call()
+	if second.Code != http.StatusTooManyRequests {
+		t.Fatalf("second call returned %d, want 429", second.Code)
+	}
+	if second.Header().Get("Retry-After") == "" {
+		t.Fatal("the refusal does not say when to try again")
+	}
+}
+
+func TestClientIPIgnoresHeadersWithoutAProxy(t *testing.T) {
+	handler := newTestHandler(t)
+
+	request := httptest.NewRequest(http.MethodGet, "/health", nil)
+	request.RemoteAddr = "203.0.113.7:5555"
+	request.Header.Set("X-Forwarded-For", "198.51.100.1")
+	request.Header.Set("X-Real-IP", "198.51.100.2")
+
+	// Без прокси заголовок ставит сам клиент: поверив ему, мы дали бы менять
+	// адрес на каждой попытке и обходить ограничение.
+	if got := handler.clientIP(request); got != "203.0.113.7" {
+		t.Fatalf("clientIP = %q, want the real connection address", got)
+	}
+}
+
+func TestClientIPUsesHeadersBehindAProxy(t *testing.T) {
+	handler := newTestHandler(t)
+	handler.cfg.TrustProxyHeaders = true
+
+	cases := map[string]struct {
+		forwarded string
+		realIP    string
+		want      string
+	}{
+		"single address": {"198.51.100.1", "", "198.51.100.1"},
+		"chain":          {"198.51.100.1, 70.41.3.18", "", "198.51.100.1"},
+		"spaces":         {"  198.51.100.1  ", "", "198.51.100.1"},
+		"real ip only":   {"", "198.51.100.2", "198.51.100.2"},
+		"empty headers":  {"", "", "203.0.113.7"},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/health", nil)
+			request.RemoteAddr = "203.0.113.7:5555"
+			if test.forwarded != "" {
+				request.Header.Set("X-Forwarded-For", test.forwarded)
+			}
+			if test.realIP != "" {
+				request.Header.Set("X-Real-IP", test.realIP)
+			}
+			if got := handler.clientIP(request); got != test.want {
+				t.Fatalf("clientIP = %q, want %q", got, test.want)
+			}
+		})
+	}
+}

@@ -2,13 +2,13 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-cashew}
-      POSTGRES_USER: ${POSTGRES_USER:-cashew}
+      POSTGRES_DB: ${POSTGRES_DB:-hamyon}
+      POSTGRES_USER: ${POSTGRES_USER:-hamyon}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cashew}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hamyon}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -19,14 +19,24 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-cashew}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-cashew}?sslmode=disable
+      DATABASE_URL: postgres://${POSTGRES_USER:-hamyon}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-hamyon}?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       HTTP_ADDR: ":8080"
       STORAGE_DIR: /app/data/files
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-}
+      MAX_FAMILY_STORAGE_MB: ${MAX_FAMILY_STORAGE_MB:-2048}
     ports:
       - "${HTTP_PORT:-8080}:8080"
     volumes:
       - sync-files:/app/data/files
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 volumes:
   db-data:

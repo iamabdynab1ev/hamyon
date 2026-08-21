@@ -1,4 +1,4 @@
-module cashew-server
+module hamyon
 
 go 1.25.0
 

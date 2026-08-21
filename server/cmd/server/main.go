@@ -10,11 +10,11 @@ import (
 	"syscall"
 	"time"
 
-	"cashew-server/internal/bootstrap"
-	"cashew-server/internal/config"
-	httphandler "cashew-server/internal/handler/http"
-	"cashew-server/internal/repository"
-	"cashew-server/internal/storage"
+	"hamyon/internal/bootstrap"
+	"hamyon/internal/config"
+	httphandler "hamyon/internal/handler/http"
+	"hamyon/internal/repository"
+	"hamyon/internal/storage"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

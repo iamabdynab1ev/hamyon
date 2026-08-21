@@ -6,12 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
-	"cashew-server/internal/auth"
-	"cashew-server/internal/config"
-	"cashew-server/internal/domain"
-	"cashew-server/internal/repository"
-	"cashew-server/internal/storage"
+	"hamyon/internal/auth"
+	"hamyon/internal/config"
+	"hamyon/internal/domain"
+	"hamyon/internal/repository"
+	"hamyon/internal/storage"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -22,15 +23,34 @@ type Handler struct {
 	repo  *repository.Repository
 	store *storage.Store
 	log   *slog.Logger
+
+	// Вход и присоединение к семье открыты всем, поэтому у них свой потолок
+	// попыток. Заведение семьи ограничено жёстче: оно создаёт записи в базе и
+	// считает пароль, а честному человеку хватает одной попытки.
+	signInLimiter   *limiter
+	accountLimiter  *limiter
+	registerLimiter *limiter
 }
 
 func New(cfg config.Config, repo *repository.Repository, store *storage.Store, log *slog.Logger) *Handler {
-	return &Handler{cfg: cfg, repo: repo, store: store, log: log}
+	return &Handler{
+		cfg:             cfg,
+		repo:            repo,
+		store:           store,
+		log:             log,
+		signInLimiter:   newLimiter(20, 5*time.Minute),
+		accountLimiter:  newLimiter(20, 15*time.Minute),
+		registerLimiter: newLimiter(5, time.Hour),
+	}
 }
 
 func (h *Handler) Routes() http.Handler {
 	router := chi.NewRouter()
-	router.Use(middleware.RequestID, middleware.Recoverer, middleware.RealIP)
+	// RealIP намеренно не используем: он переписывает адрес клиента из
+	// заголовка всегда, а доверять заголовку можно только за прокси. Разбором
+	// занимается clientIP, который смотрит на настройку.
+	router.Use(middleware.RequestID, middleware.Recoverer)
+	router.Use(h.logRequests)
 	router.Use(h.cors)
 
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -42,9 +62,12 @@ func (h *Handler) Routes() http.Handler {
 	router.Get("/a/{key}", h.downloadAttachment)
 
 	router.Route("/api/v1", func(api chi.Router) {
-		api.Post("/auth/register-family", h.registerFamily)
-		api.Post("/auth/join-family", h.joinFamily)
-		api.Post("/auth/login", h.login)
+		api.With(h.limitByIP(h.registerLimiter)).
+			Post("/auth/register-family", h.registerFamily)
+		api.With(h.limitByIP(h.signInLimiter)).
+			Post("/auth/join-family", h.joinFamily)
+		api.With(h.limitByIP(h.signInLimiter)).
+			Post("/auth/login", h.login)
 
 		api.Group(func(private chi.Router) {
 			private.Use(h.authenticate)
@@ -123,7 +146,34 @@ func (h *Handler) authenticate(next http.Handler) http.Handler {
 			return
 		}
 
+		// Роль и семью берём из базы, а не из токена: токен живёт месяц, и за
+		// это время участника могли перевести или исключить. Токен отвечает
+		// только за то, кто пришёл.
+		identity.FamilyID = user.FamilyID
+		identity.Role = user.Role
+
 		next.ServeHTTP(w, r.WithContext(auth.WithIdentity(r.Context(), identity)))
+	})
+}
+
+// logRequests пишет по строке на запрос: метод, путь, код и сколько заняло.
+// Тела и заголовки не трогаем — в них пароли и токены.
+func (h *Handler) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		wrapped := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+
+		next.ServeHTTP(wrapped, r)
+
+		h.log.Info("request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", wrapped.Status(),
+			"bytes", wrapped.BytesWritten(),
+			"ms", time.Since(started).Milliseconds(),
+			"ip", h.clientIP(r),
+			"requestId", middleware.GetReqID(r.Context()),
+		)
 	})
 }
 

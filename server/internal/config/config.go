@@ -17,6 +17,20 @@ type Config struct {
 	TokenTTL       time.Duration
 	MaxUploadSize  int64
 	AllowedOrigins []string
+
+	// PublicURL — адрес, по которому сервер виден снаружи. Из него собираются
+	// ссылки на вложения. Берётся из настройки, а не из заголовка запроса:
+	// заголовок присылает клиент, и подставив чужой адрес он заставил бы всю
+	// семью ходить за файлами не туда.
+	PublicURL string
+
+	// TrustProxyHeaders включается, когда перед сервером действительно стоит
+	// обратный прокси. Без него заголовок с адресом клиента подделает кто
+	// угодно и обойдёт ограничение частоты запросов.
+	TrustProxyHeaders bool
+
+	// MaxFamilyStorage ограничивает, сколько места занимают файлы одной семьи.
+	MaxFamilyStorage int64
 }
 
 func Load() (Config, error) {
@@ -33,6 +47,10 @@ func Load() (Config, error) {
 		// токеном в заголовке, а не cookie, так что подделать их с чужого сайта
 		// нельзя. Для рабочего сервера список стоит сузить.
 		AllowedOrigins: strings.Split(env("CORS_ORIGINS", "*"), ","),
+
+		PublicURL:         strings.TrimRight(env("PUBLIC_URL", ""), "/"),
+		TrustProxyHeaders: env("TRUST_PROXY_HEADERS", "") == "true",
+		MaxFamilyStorage:  2 << 30,
 	}
 
 	if strings.TrimSpace(cfg.DatabaseURL) == "" {
@@ -42,6 +60,20 @@ func Load() (Config, error) {
 	// означал бы, что кто угодно может выписать себе доступ к чужой семье.
 	if len(cfg.JWTSecret) < 32 {
 		return Config{}, fmt.Errorf("config: JWT_SECRET must be at least 32 bytes")
+	}
+
+	if cfg.PublicURL != "" &&
+		!strings.HasPrefix(cfg.PublicURL, "http://") &&
+		!strings.HasPrefix(cfg.PublicURL, "https://") {
+		return Config{}, fmt.Errorf("config: PUBLIC_URL must start with http:// or https://")
+	}
+
+	if raw := os.Getenv("MAX_FAMILY_STORAGE_MB"); raw != "" {
+		megabytes, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || megabytes <= 0 {
+			return Config{}, fmt.Errorf("config: invalid MAX_FAMILY_STORAGE_MB %q", raw)
+		}
+		cfg.MaxFamilyStorage = megabytes << 20
 	}
 
 	if raw := os.Getenv("TOKEN_TTL_HOURS"); raw != "" {

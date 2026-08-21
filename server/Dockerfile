@@ -10,6 +10,9 @@ RUN adduser -D -u 10001 app
 WORKDIR /app
 COPY --from=build /out/server /app/server
 COPY migrations /app/migrations
+# Каталог создаём в образе и отдаём приложению: том, подключённый на пустое
+# место, достался бы root, и сервер не смог бы в него писать.
+RUN mkdir -p /app/data/files && chown -R app:app /app/data
 USER app
 EXPOSE 8080
 ENTRYPOINT ["/app/server"]

@@ -3,8 +3,8 @@ package http
 import (
 	"net/http"
 
-	"cashew-server/internal/auth"
-	"cashew-server/internal/domain"
+	"hamyon/internal/auth"
+	"hamyon/internal/domain"
 
 	"github.com/go-chi/chi/v5"
 )

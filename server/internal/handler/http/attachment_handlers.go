@@ -6,18 +6,24 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 
-	"cashew-server/internal/auth"
-	"cashew-server/internal/domain"
+	"hamyon/internal/auth"
+	"hamyon/internal/domain"
 
 	"github.com/go-chi/chi/v5"
 )
 
 type uploadAttachmentResponse struct {
 	domain.Attachment
-	URL string `json:"url"`
+	// Path — путь к файлу на этом же сервере. Приложение знает адрес сервера,
+	// на который вошло, и собирает ссылку само.
+	Path string `json:"path"`
+	// URL заполняется, только когда внешний адрес сервера задан настройкой.
+	URL string `json:"url,omitempty"`
 }
 
 func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
@@ -34,10 +40,15 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	limit, ok := h.remainingQuota(w, r, identity.FamilyID, "")
+	if !ok {
+		return
+	}
+
 	storageKey := h.store.Key(identity.FamilyID, "attachment-"+publicKey)
-	size, err := h.store.Save(storageKey, http.MaxBytesReader(w, r.Body, h.cfg.MaxUploadSize))
+	size, err := h.store.Save(storageKey, http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeUploadError(w, err)
 		return
 	}
 
@@ -48,9 +59,11 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	path := "/a/" + publicKey
 	writeJSON(w, http.StatusOK, uploadAttachmentResponse{
 		Attachment: attachment,
-		URL:        h.attachmentURL(r, publicKey),
+		Path:       path,
+		URL:        h.attachmentURL(path),
 	})
 }
 
@@ -72,23 +85,30 @@ func (h *Handler) downloadAttachment(w http.ResponseWriter, r *http.Request) {
 	defer body.Close()
 
 	w.Header().Set("Content-Type", attachment.MimeType)
-	w.Header().Set("Content-Disposition", "inline; filename=\""+attachment.Name+"\"")
+	// Имя приходит от загрузившего, поэтому кодируем его по RFC 5987, а не
+	// вставляем в заголовок как есть.
+	w.Header().Set("Content-Disposition",
+		"inline; filename*=UTF-8''"+url.PathEscape(attachment.Name))
+	// Без этого браузер может сам решить, что внутри файла, и показать
+	// присланный чужим человеком файл как страницу.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("Content-Length", strconv.FormatInt(attachment.SizeBytes, 10))
 	if _, err := io.Copy(w, body); err != nil {
 		h.log.Error("send attachment", "key", attachment.PublicKey, "error", err)
 	}
 }
 
-func (h *Handler) attachmentURL(r *http.Request, publicKey string) string {
-	scheme := "https"
-	// За обратным прокси запрос приходит по http, а наружу смотрит https —
-	// заголовок ставит сам прокси, поэтому ему верим.
-	if forwarded := r.Header.Get("X-Forwarded-Proto"); forwarded != "" {
-		scheme = forwarded
-	} else if r.TLS == nil {
-		scheme = "http"
+// attachmentURL собирает ссылку из заданного настройкой адреса сервера.
+// Из запроса адрес брать нельзя: заголовок Host присылает клиент, и подставив
+// туда чужой домен он получил бы ссылку, которая сохранится в заметке операции
+// и разойдётся по всем устройствам семьи.
+func (h *Handler) attachmentURL(path string) string {
+	if h.cfg.PublicURL == "" {
+		return ""
 	}
-	return fmt.Sprintf("%s://%s/a/%s", scheme, r.Host, publicKey)
+	return h.cfg.PublicURL + path
 }
 
 func newPublicKey() (string, error) {

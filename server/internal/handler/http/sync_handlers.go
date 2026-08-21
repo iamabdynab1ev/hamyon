@@ -1,12 +1,15 @@
 package http
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 
-	"cashew-server/internal/auth"
+	"hamyon/internal/auth"
+	"hamyon/internal/domain"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -40,15 +43,33 @@ func (h *Handler) uploadSyncFile(w http.ResponseWriter, r *http.Request) {
 		kind = "backup"
 	}
 
-	storageKey := h.store.Key(identity.FamilyID, name)
-	size, err := h.store.Save(storageKey, http.MaxBytesReader(w, r.Body, h.cfg.MaxUploadSize))
-	if err != nil {
+	// Право на запись проверяем до сохранения: содержимое ложится по ключу,
+	// выведенному из имени, и отказ уже после записи означал бы затёртый чужой
+	// файл.
+	existing, _, err := h.repo.SyncFileByName(r.Context(), identity.FamilyID, name)
+	switch {
+	case err == nil && existing.OwnerID != identity.UserID && !identity.IsOwner():
+		writeError(w, http.StatusForbidden, "this file belongs to another device")
+		return
+	case err != nil && !errors.Is(err, domain.ErrNotFound):
 		h.writeDomainError(w, err)
 		return
 	}
 
+	limit, ok := h.remainingQuota(w, r, identity.FamilyID, name)
+	if !ok {
+		return
+	}
+
+	storageKey := h.store.Key(identity.FamilyID, name)
+	size, err := h.store.Save(storageKey, http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		h.writeUploadError(w, err)
+		return
+	}
+
 	if err := h.repo.UpsertSyncFile(r.Context(), identity.FamilyID, identity.UserID,
-		name, kind, storageKey, size); err != nil {
+		name, kind, storageKey, size, identity.IsOwner()); err != nil {
 		h.writeDomainError(w, err)
 		return
 	}
@@ -78,6 +99,8 @@ func (h *Handler) downloadSyncFile(w http.ResponseWriter, r *http.Request) {
 	defer body.Close()
 
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Length", strconv.FormatInt(file.SizeBytes, 10))
 	w.Header().Set("Last-Modified", file.UpdatedAt.UTC().Format(http.TimeFormat))
 	if _, err := io.Copy(w, body); err != nil {
 		h.log.Error("send sync file", "name", name, "error", err)
@@ -129,4 +152,36 @@ func safeFileName(w http.ResponseWriter, raw string) (string, bool) {
 		return "", false
 	}
 	return name, true
+}
+
+// remainingQuota говорит, сколько байт семье ещё можно занять. Без потолка один
+// участник забил бы диск и синхронизация встала бы у всех.
+func (h *Handler) remainingQuota(w http.ResponseWriter, r *http.Request,
+	familyID, replacingSyncName string) (int64, bool) {
+	used, err := h.repo.FamilyStorageUsage(r.Context(), familyID, replacingSyncName)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return 0, false
+	}
+
+	remaining := h.cfg.MaxFamilyStorage - used
+	if remaining <= 0 {
+		writeError(w, http.StatusInsufficientStorage, "family storage limit reached")
+		return 0, false
+	}
+	if remaining > h.cfg.MaxUploadSize {
+		remaining = h.cfg.MaxUploadSize
+	}
+	return remaining, true
+}
+
+// writeUploadError отличает слишком большой файл от настоящей поломки: клиенту
+// в первом случае нужен понятный отказ, а не «внутренняя ошибка».
+func (h *Handler) writeUploadError(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "file is too large")
+		return
+	}
+	h.writeDomainError(w, err)
 }

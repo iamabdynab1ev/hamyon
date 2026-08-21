@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"cashew-server/internal/auth"
-	"cashew-server/internal/domain"
+	"hamyon/internal/auth"
+	"hamyon/internal/domain"
 )
 
 type registerFamilyRequest struct {
@@ -45,6 +45,10 @@ func (h *Handler) registerFamily(w http.ResponseWriter, r *http.Request) {
 	familyName := strings.TrimSpace(req.FamilyName)
 	if familyName == "" {
 		writeError(w, http.StatusBadRequest, "familyName is required")
+		return
+	}
+	if len(familyName) > maxNameLength {
+		writeError(w, http.StatusBadRequest, "familyName is too long")
 		return
 	}
 
@@ -106,7 +110,19 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, passwordHash, err := h.repo.UserByLogin(r.Context(), auth.NormalizeLogin(req.Login))
+	login := auth.NormalizeLogin(req.Login)
+	if login == "" {
+		writeError(w, http.StatusBadRequest, "login is required")
+		return
+	}
+	// Лимит по адресу не спасёт, если пароль к одному входу подбирают с разных
+	// адресов, поэтому у каждого входа есть свой счётчик попыток.
+	if !h.accountLimiter.allow(login) {
+		h.tooManyRequests(w, h.accountLimiter)
+		return
+	}
+
+	user, passwordHash, err := h.repo.UserByLogin(r.Context(), login)
 	// Отвечаем одинаково на неизвестный логин и на неверный пароль, чтобы по
 	// ответу нельзя было перебором узнать, какие логины существуют.
 	if err != nil || !auth.CheckPassword(passwordHash, req.Password) {
@@ -135,18 +151,31 @@ func (h *Handler) respondWithSession(w http.ResponseWriter, user domain.User, jo
 	})
 }
 
+const (
+	maxLoginLength = 100
+	maxNameLength  = 100
+	minPassword    = 8
+	// bcrypt считает только первые 72 байта и на длинном пароле возвращает
+	// ошибку, поэтому отсекаем такие пароли сами, понятным ответом.
+	maxPassword = 72
+)
+
 func validCredentials(w http.ResponseWriter, login, password, name string) bool {
-	if strings.TrimSpace(login) == "" {
+	switch {
+	case strings.TrimSpace(login) == "":
 		writeError(w, http.StatusBadRequest, "login is required")
-		return false
-	}
-	if strings.TrimSpace(name) == "" {
+	case len(login) > maxLoginLength:
+		writeError(w, http.StatusBadRequest, "login is too long")
+	case strings.TrimSpace(name) == "":
 		writeError(w, http.StatusBadRequest, "name is required")
-		return false
-	}
-	if len(password) < 8 {
+	case len(name) > maxNameLength:
+		writeError(w, http.StatusBadRequest, "name is too long")
+	case len(password) < minPassword:
 		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
-		return false
+	case len(password) > maxPassword:
+		writeError(w, http.StatusBadRequest, "password must be at most 72 bytes")
+	default:
+		return true
 	}
-	return true
+	return false
 }

@@ -1237,5 +1237,15 @@
   "start-clean": "Toza boshlash",
   "start-clean-warning": "Bu qurilmada yozilgan hamma narsa oʻchiriladi va qaytarib boʻlmaydi.",
   "join-someone": "Kod boʻyicha qoʻshilish",
-  "join-someone-description": "Siz ishlaydigan odamning kodini kiriting. U yozuvlaringizni koʻradi va tasdiqlashi kerak."
+  "join-someone-description": "Siz ishlaydigan odamning kodini kiriting. U yozuvlaringizni koʻradi va tasdiqlashi kerak.",
+  "change-password": "Parolni oʻzgartirish",
+  "current-password": "Joriy parol",
+  "new-password": "Yangi parol",
+  "password-changed": "Parol oʻzgartirildi",
+  "reset-client-password": "Yangi parol belgilash",
+  "reset-client-password-description": "Mijoz shu parol bilan kiradi. Uni oʻzingiz yetkazing.",
+  "attachments-on-server": "Serverdagi fayllar",
+  "no-attachments": "Fayllar yoʻq",
+  "delete-attachment-warning": "Fayl serverdan oʻchiriladi. Eslatmalardagi havolalar ishlamay qoladi.",
+  "space-used": "Band joy"
 }

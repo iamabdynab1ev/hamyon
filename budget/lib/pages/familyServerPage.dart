@@ -22,6 +22,7 @@ import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/widgets/openPopup.dart';
 import 'package:hamyon/widgets/framework/popupFramework.dart';
+import 'package:hamyon/widgets/serverFilesPage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
@@ -488,6 +489,107 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
     }
   }
 
+  // Свой пароль меняется только со старым в руках.
+  Future<void> changeOwnPassword() async {
+    String current = "";
+    String fresh = "";
+
+    final dynamic confirmed = await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "change-password".tr(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextInput(
+              labelText: "current-password".tr(),
+              onChanged: (value) => current = value,
+              obscureText: true,
+              icon: Icons.lock_outline_rounded,
+            ),
+            const SizedBox(height: 10),
+            TextInput(
+              labelText: "new-password".tr(),
+              onChanged: (value) => fresh = value,
+              obscureText: true,
+              icon: Icons.lock_reset_rounded,
+            ),
+            const SizedBox(height: 15),
+            Button(
+              label: "change-password".tr(),
+              onTap: () => popRoute(context, true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || fresh.trim().isEmpty) return;
+
+    await runServerAction(() async {
+      await FamilyServer.changePassword(current, fresh);
+      openSnackbar(SnackbarMessage(
+        title: "password-changed".tr(),
+        icon: Icons.check_rounded,
+      ));
+    });
+  }
+
+  // Забытый пароль клиента задаёт главный: почты у клиента может и не быть,
+  // и восстановить иначе некому.
+  Future<void> resetClientPassword(FamilyMember client) async {
+    String fresh = "";
+
+    final dynamic confirmed = await openBottomSheet(
+      context,
+      PopupFramework(
+        title: client.name,
+        subtitle: "reset-client-password-description".tr(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextInput(
+              labelText: "new-password".tr(),
+              onChanged: (value) => fresh = value,
+              icon: Icons.lock_reset_rounded,
+            ),
+            const SizedBox(height: 15),
+            Button(
+              label: "reset-client-password".tr(),
+              onTap: () => popRoute(context, true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || fresh.trim().isEmpty) return;
+
+    await runServerAction(() async {
+      await FamilyServer.setClientPassword(client.id, fresh);
+      openSnackbar(SnackbarMessage(
+        title: "password-changed".tr(),
+        description: client.name,
+        icon: Icons.check_rounded,
+      ));
+    });
+  }
+
+  // Один и тот же порядок для всех обращений к серверу: показать занятость,
+  // выполнить, показать ошибку понятным текстом.
+  Future<void> runServerAction(Future<void> Function() action) async {
+    setState(() => isBusy = true);
+    try {
+      await action();
+    } on FamilyServerException catch (e) {
+      openSnackbar(SnackbarMessage(
+        title: "an-error-occured".tr(),
+        description: e.message,
+        icon: Icons.error_outline_rounded,
+      ));
+    } finally {
+      if (mounted) setState(() => isBusy = false);
+    }
+  }
+
   Future<void> decideRequest(FamilyMember request, bool allow) async {
     setState(() => isBusy = true);
     try {
@@ -563,6 +665,20 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
           description: FamilyServer.baseUrl,
           icon: Icons.dns_outlined,
         ),
+        SettingsContainer(
+          title: "change-password".tr(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.lock_reset_outlined
+              : Icons.lock_reset_rounded,
+          onTap: changeOwnPassword,
+        ),
+        SettingsContainerOpenPage(
+          openPage: const ServerFilesPage(),
+          title: "attachments-on-server".tr(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.attach_file_outlined
+              : Icons.attach_file_rounded,
+        ),
         // Присоединиться к кому-то может только тот, за кем самим ещё никто
         // не идёт: уйдя, он оставил бы своих клиентов без главного.
         if (members != null && members!.length <= 1)
@@ -611,8 +727,21 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
             icon: member.isOwner
                 ? Icons.star_rounded
                 : Icons.person_outline_rounded,
+            // Нажатие включает и выключает доступ, а задать клиенту новый
+            // пароль — отдельная кнопка: два разных действия на одном нажатии
+            // рано или поздно приведут к тому, что человек сделает не то.
             onTap: FamilyServer.isOwner && !member.isOwner
                 ? () => toggleMember(member)
+                : null,
+            afterWidget: FamilyServer.isOwner && !member.isOwner
+                ? IconButton(
+                    icon: Icon(appStateSettings["outlinedIcons"]
+                        ? Icons.lock_reset_outlined
+                        : Icons.lock_reset_rounded),
+                    tooltip: "reset-client-password".tr(),
+                    onPressed:
+                        isBusy ? null : () => resetClientPassword(member),
+                  )
                 : null,
           ),
         const SizedBox(height: 20),

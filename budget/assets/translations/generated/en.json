@@ -1237,5 +1237,15 @@
   "start-clean": "Start clean",
   "start-clean-warning": "Everything recorded on this device will be deleted and will not be recoverable.",
   "join-someone": "Join someone by code",
-  "join-someone-description": "Enter the code of the person you work for. They will see your records and must approve."
+  "join-someone-description": "Enter the code of the person you work for. They will see your records and must approve.",
+  "change-password": "Change password",
+  "current-password": "Current password",
+  "new-password": "New password",
+  "password-changed": "Password changed",
+  "reset-client-password": "Set a new password",
+  "reset-client-password-description": "The client will sign in with this password. Tell it to them yourself.",
+  "attachments-on-server": "Files on the server",
+  "no-attachments": "No files",
+  "delete-attachment-warning": "The file will be deleted from the server. Links to it in notes will stop working.",
+  "space-used": "Space used"
 }

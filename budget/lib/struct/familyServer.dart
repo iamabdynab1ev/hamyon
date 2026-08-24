@@ -150,6 +150,48 @@ class FamilySyncFile {
       );
 }
 
+// Вложение, лежащее на сервере: фото чека или файл, прикреплённый к операции.
+class StoredAttachment {
+  StoredAttachment({
+    required this.publicKey,
+    required this.name,
+    required this.sizeBytes,
+    required this.createdAt,
+  });
+
+  final String publicKey;
+  final String name;
+  final int sizeBytes;
+  final DateTime createdAt;
+
+  factory StoredAttachment.fromJson(Map<String, dynamic> json) =>
+      StoredAttachment(
+        publicKey: json["publicKey"]?.toString() ?? "",
+        name: json["name"]?.toString() ?? "",
+        sizeBytes: (json["sizeBytes"] as num?)?.toInt() ?? 0,
+        createdAt:
+            DateTime.tryParse(json["createdAt"]?.toString() ?? "")?.toLocal() ??
+                DateTime.now(),
+      );
+}
+
+class AttachmentList {
+  AttachmentList({required this.items, required this.usedBytes});
+
+  final List<StoredAttachment> items;
+  final int usedBytes;
+
+  factory AttachmentList.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> raw = json["attachments"] ?? [];
+    return AttachmentList(
+      items: raw
+          .map((entry) => StoredAttachment.fromJson(entry as Map<String, dynamic>))
+          .toList(),
+      usedBytes: (json["usedBytes"] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class FamilyServer {
   static const String ownerRole = "owner";
 
@@ -405,6 +447,32 @@ class FamilyServer {
     final http.Response response =
         await _send("GET", "exchange-rates/world", expectJson: false);
     return response.bodyBytes;
+  }
+
+  // Свой пароль меняется только со старым в руках: иначе тот, кто дорвался до
+  // чужого открытого приложения, забрал бы учётную запись себе.
+  static Future<void> changePassword(
+      String currentPassword, String newPassword) async {
+    await _request("POST", "me/password", body: {
+      "currentPassword": currentPassword,
+      "newPassword": newPassword,
+    });
+  }
+
+  // Забытый пароль клиента задаёт главный: почты у клиента может и не быть.
+  static Future<void> setClientPassword(
+      String userId, String newPassword) async {
+    await _request("POST", "family/members/$userId/password",
+        body: {"newPassword": newPassword});
+  }
+
+  static Future<AttachmentList> attachments() async {
+    final dynamic body = await _request("GET", "attachments");
+    return AttachmentList.fromJson(body as Map<String, dynamic>);
+  }
+
+  static Future<void> deleteAttachment(String publicKey) async {
+    await _request("DELETE", "attachments/${Uri.encodeComponent(publicKey)}");
   }
 
   static Future<void> deleteFile(String name) async {

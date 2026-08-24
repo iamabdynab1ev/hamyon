@@ -337,7 +337,9 @@ class FamilyServerAccount extends StatefulWidget {
 
 class _FamilyServerAccountState extends State<FamilyServerAccount> {
   List<FamilyMember>? members;
+  List<FamilyMember> requests = [];
   String? loadError;
+  bool isBusy = false;
 
   @override
   void initState() {
@@ -348,9 +350,43 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
   Future<void> loadMembers() async {
     try {
       final List<FamilyMember> loaded = await FamilyServer.members();
-      if (mounted) setState(() => members = loaded);
+      // Запросы на доступ видит только главный, поэтому у остальных их даже не
+      // спрашиваем — сервер всё равно откажет.
+      final List<FamilyMember> waiting =
+          FamilyServer.isOwner ? await FamilyServer.accessRequests() : [];
+      if (mounted) {
+        setState(() {
+          members = loaded;
+          requests = waiting;
+        });
+      }
     } on FamilyServerException catch (e) {
       if (mounted) setState(() => loadError = e.message);
+    }
+  }
+
+  Future<void> decideRequest(FamilyMember request, bool allow) async {
+    setState(() => isBusy = true);
+    try {
+      if (allow) {
+        await FamilyServer.approveAccess(request.id);
+      } else {
+        await FamilyServer.rejectAccess(request.id);
+      }
+      await loadMembers();
+      openSnackbar(SnackbarMessage(
+        title: allow ? "approve".tr() : "reject".tr(),
+        description: request.name,
+        icon: allow ? Icons.check_rounded : Icons.close_rounded,
+      ));
+    } on FamilyServerException catch (e) {
+      openSnackbar(SnackbarMessage(
+        title: "an-error-occured".tr(),
+        description: e.message,
+        icon: Icons.error_outline_rounded,
+      ));
+    } finally {
+      if (mounted) setState(() => isBusy = false);
     }
   }
 
@@ -375,6 +411,23 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (requests.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 13, top: 10, bottom: 5),
+            child: TextFont(
+              text: "access-requests".tr() + " (" + requests.length.toString() + ")",
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          for (FamilyMember request in requests)
+            AccessRequestRow(
+              request: request,
+              isBusy: isBusy,
+              onDecide: (allow) => decideRequest(request, allow),
+            ),
+          const SizedBox(height: 15),
+        ],
         SettingsContainer(
           title: FamilyServer.currentUserName,
           description: FamilyServer.currentUserLogin +
@@ -525,6 +578,76 @@ class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
       title: label,
       icon: icon,
       onTap: openFamilyServer,
+    );
+  }
+}
+
+
+// Запрос на доступ: человек зарегистрировался по коду главного и ждёт решения.
+// Кнопки рядом с именем, чтобы решать не уходя с экрана.
+class AccessRequestRow extends StatelessWidget {
+  const AccessRequestRow({
+    required this.request,
+    required this.isBusy,
+    required this.onDecide,
+    super.key,
+  });
+
+  final FamilyMember request;
+  final bool isBusy;
+  final void Function(bool allow) onDecide;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+      child: Container(
+        padding: const EdgeInsetsDirectional.all(13),
+        decoration: BoxDecoration(
+          color: getColor(context, "lightDarkAccentHeavyLight"),
+          borderRadius: BorderRadiusDirectional.circular(15),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFont(
+              text: request.name,
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              maxLines: 2,
+            ),
+            const SizedBox(height: 2),
+            TextFont(
+              text: request.login + " · " + "wants-access".tr(),
+              fontSize: 14,
+              maxLines: 3,
+              textColor: getColor(context, "textLight"),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Button(
+                    label: "approve".tr(),
+                    onTap: isBusy ? () {} : () => onDecide(true),
+                    expandedLayout: true,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Button(
+                    label: "reject".tr(),
+                    color: getColor(context, "lightDarkAccent"),
+                    textColor: getColor(context, "black"),
+                    onTap: isBusy ? () {} : () => onDecide(false),
+                    expandedLayout: true,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

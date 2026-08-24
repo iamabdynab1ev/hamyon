@@ -50,6 +50,7 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hamyon/struct/familyServer.dart';
+import 'package:hamyon/widgets/transactionComments.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:async';
@@ -2210,6 +2211,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
               transactionDetailsParameters,
             ],
           ),
+          // Обсуждение показываем только у уже существующей операции: у новой
+          // ещё нет ключа, по которому переписка привязывается, да и обсуждать
+          // нечего, пока она не сохранена.
+          if (widget.transaction != null)
+            TransactionComments(
+              transactionPk: widget.transaction!.transactionPk,
+            ),
         ],
       ),
     );

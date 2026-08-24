@@ -32,6 +32,7 @@ import 'package:hamyon/pages/subscriptionsPage.dart';
 import 'package:hamyon/pages/familyServerPage.dart';
 import 'package:hamyon/pages/ownerDashboardPage.dart';
 import 'package:hamyon/struct/familyServer.dart';
+import 'package:hamyon/widgets/unreadCommentsBanner.dart';
 import 'package:hamyon/widgets/accountAndBackup.dart';
 import 'package:hamyon/widgets/importDB.dart';
 import 'package:hamyon/widgets/navigationFramework.dart';
@@ -244,6 +245,9 @@ class MorePages extends StatelessWidget {
                   : Icons.insights_rounded,
               isOutlined: true,
             ),
+          // Новые сообщения в обсуждениях: без уведомлений на телефон человек
+          // узнаёт о вопросе здесь.
+          if (FamilyServer.isSignedIn) const UnreadCommentsBanner(),
           SettingsContainerOpenPage(
             openPage: FamilyServerPage(),
             title: "family-server".tr(),

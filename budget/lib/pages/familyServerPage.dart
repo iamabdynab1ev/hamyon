@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:hamyon/main.dart';
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/struct/familyServer.dart';
+import 'package:hamyon/struct/languageMap.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/framework/pageFramework.dart';
@@ -662,6 +663,55 @@ class AccessRequestRow extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+// Первый экран приложения, пока вход не выполнен. Учётная запись здесь —
+// главное: расходы клиента видит тот, кто дал ему код, поэтому работа
+// начинается со входа, а не заканчивается им где-то в настройках.
+class WelcomeSignInPage extends StatelessWidget {
+  const WelcomeSignInPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: getColor(context, "background"),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 30),
+                  Icon(
+                    appStateSettings["outlinedIcons"]
+                        ? Icons.account_balance_wallet_outlined
+                        : Icons.account_balance_wallet_rounded,
+                    size: 64,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFont(
+                    text: globalAppName,
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 20),
+                  // Вход и регистрация — та же форма, что в настройках: одно
+                  // поведение в двух местах, а не две расходящиеся копии.
+                  FamilyServerSignInForm(onSignedIn: () {}),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

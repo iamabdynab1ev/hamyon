@@ -61,6 +61,7 @@ import 'package:hamyon/widgets/util/checkWidgetLaunch.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/foundation.dart';
 import 'package:hamyon/pages/familyServerPage.dart';
+import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/struct/syncStorage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -107,6 +108,11 @@ class InitialPageRouteNavigator extends StatelessWidget {
           },
           child: appStateSettings["hasOnboarded"] != true
               ? OnBoardingPage(key: ValueKey("Onboarding"))
+              // Пока вход не выполнен, показываем его первым делом. Прятать
+              // регистрацию в настройках нельзя: без учётной записи расходы
+              // никуда не уходят и главный их не видит.
+              : FamilyServer.isSignedIn == false
+              ? WelcomeSignInPage(key: ValueKey("Welcome"))
               : PageNavigationFrameworkSafeArea(
                   child: PageNavigationFramework(
                     key: pageNavigationFrameworkKey,

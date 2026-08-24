@@ -77,11 +77,17 @@ func (h *Handler) Routes() http.Handler {
 
 			private.Get("/me", h.me)
 			private.Get("/family/members", h.members)
+			private.Post("/family/link", h.linkFamily)
 			private.Post("/family/members/{userID}/active", h.setMemberActive)
 
 			private.Post("/attachments", h.uploadAttachment)
 
 			private.Get("/exchange-rates/national-bank", h.nationalBankRates)
+
+			private.Get("/comments/unread", h.unreadComments)
+			private.Get("/transactions/{transactionPk}/comments", h.comments)
+			private.Post("/transactions/{transactionPk}/comments", h.addComment)
+			private.Post("/transactions/{transactionPk}/comments/read", h.markCommentsRead)
 
 			private.Get("/sync/files", h.listSyncFiles)
 			private.Put("/sync/files/{name}", h.uploadSyncFile)
@@ -204,6 +210,11 @@ func (h *Handler) writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, "invalid login or password")
 	case errors.Is(err, domain.ErrForbidden):
 		writeError(w, http.StatusForbidden, "forbidden")
+	case errors.Is(err, domain.ErrAlreadyInFamily):
+		writeError(w, http.StatusConflict, "you are already in this family")
+	case errors.Is(err, domain.ErrHasOwnMembers):
+		writeError(w, http.StatusConflict,
+			"other people have joined you, so you cannot join someone else")
 	default:
 		h.log.Error("unhandled error", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal error")

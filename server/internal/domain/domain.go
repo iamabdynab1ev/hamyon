@@ -46,6 +46,12 @@ var (
 	ErrLoginTaken     = errors.New("login already taken")
 	ErrBadCredentials = errors.New("invalid login or password")
 	ErrForbidden      = errors.New("forbidden")
+
+	// ErrAlreadyInFamily — человек вводит код собственной семьи.
+	ErrAlreadyInFamily = errors.New("already in this family")
+	// ErrHasOwnMembers — к нему самому уже кто-то присоединился, и уходя он
+	// оставил бы этих людей без главного.
+	ErrHasOwnMembers = errors.New("cannot join while others follow you")
 )
 
 // Attachment — файл, прикреплённый к операции. PublicKey попадает в ссылку,
@@ -57,4 +63,16 @@ type Attachment struct {
 	MimeType  string    `json:"mimeType"`
 	SizeBytes int64     `json:"sizeBytes"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Comment — сообщение в обсуждении конкретной операции. Главный спрашивает,
+// автор операции отвечает, оба видят переписку прямо в записи.
+type Comment struct {
+	ID            string    `json:"id"`
+	TransactionPk string    `json:"transactionPk"`
+	AuthorID      string    `json:"authorId"`
+	AuthorName    string    `json:"authorName"`
+	Body          string    `json:"body"`
+	CreatedAt     time.Time `json:"createdAt"`
+	IsRead        bool      `json:"isRead"`
 }

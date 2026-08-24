@@ -125,7 +125,6 @@ func TestRegisterFamilyChecksInput(t *testing.T) {
 	cases := map[string]string{
 		"no login":         `{"familyName":"Дом","login":"","name":"Папа","password":"parol1234"}`,
 		"no name":          `{"familyName":"Дом","login":"papa","name":"","password":"parol1234"}`,
-		"no family name":   `{"familyName":"","login":"papa","name":"Папа","password":"parol1234"}`,
 		"short password":   `{"familyName":"Дом","login":"papa","name":"Папа","password":"korotko"}`,
 		"long password":    `{"familyName":"Дом","login":"papa","name":"Папа","password":"` + longPassword + `"}`,
 		"long login":       `{"familyName":"Дом","login":"` + longName + `","name":"Папа","password":"parol1234"}`,

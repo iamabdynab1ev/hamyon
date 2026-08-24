@@ -49,6 +49,81 @@ func (r *Repository) CreateFamilyWithOwner(ctx context.Context, familyName, join
 	return user, nil
 }
 
+// LinkToFamily переводит уже зарегистрированного человека в семью того, чей код
+// он ввёл. Тот, кто дал код, остаётся главным — новичок входит участником.
+//
+// Перейти можно, только пока человек один в своей семье: если он успел позвать
+// к себе других, уход оставил бы их без главного.
+func (r *Repository) LinkToFamily(ctx context.Context, userID, joinCode string) (domain.User, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("repository link begin: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var currentFamilyID string
+	var currentRole domain.Role
+	if err := tx.QueryRow(ctx,
+		`SELECT family_id, role FROM users WHERE id = $1`, userID,
+	).Scan(&currentFamilyID, &currentRole); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.User{}, domain.ErrNotFound
+		}
+		return domain.User{}, fmt.Errorf("repository link current family: %w", err)
+	}
+
+	var targetFamilyID string
+	if err := tx.QueryRow(ctx,
+		`SELECT id FROM families WHERE join_code = $1`, joinCode,
+	).Scan(&targetFamilyID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.User{}, domain.ErrNotFound
+		}
+		return domain.User{}, fmt.Errorf("repository link target family: %w", err)
+	}
+
+	if targetFamilyID == currentFamilyID {
+		return domain.User{}, domain.ErrAlreadyInFamily
+	}
+
+	var others int
+	if err := tx.QueryRow(ctx,
+		`SELECT count(*) FROM users WHERE family_id = $1 AND id <> $2`,
+		currentFamilyID, userID,
+	).Scan(&others); err != nil {
+		return domain.User{}, fmt.Errorf("repository link count others: %w", err)
+	}
+	// Уйти не может только главный, за которым идут люди: они остались бы без
+	// того, кто ими управляет. Участник уходит свободно.
+	if currentRole == domain.RoleOwner && others > 0 {
+		return domain.User{}, domain.ErrHasOwnMembers
+	}
+
+	var user domain.User
+	if err := tx.QueryRow(ctx,
+		`UPDATE users SET family_id = $1, role = 'member' WHERE id = $2
+		 RETURNING id, family_id, login, name, role, is_active, created_at`,
+		targetFamilyID, userID,
+	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name,
+		&user.Role, &user.IsActive, &user.CreatedAt); err != nil {
+		return domain.User{}, fmt.Errorf("repository link move user: %w", err)
+	}
+
+	// Удаляем прежнюю семью, только если в ней никого не осталось: вместе с ней
+	// уходят её файлы синхронизации и вложения. Когда уходит участник, семья
+	// продолжает жить, и удалить её означало бы стереть данные всех остальных.
+	if others == 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM families WHERE id = $1`, currentFamilyID); err != nil {
+			return domain.User{}, fmt.Errorf("repository link drop old family: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.User{}, fmt.Errorf("repository link commit: %w", err)
+	}
+	return user, nil
+}
+
 func (r *Repository) JoinFamily(ctx context.Context, joinCode, login, name, passwordHash string) (domain.User, error) {
 	var familyID string
 	err := r.pool.QueryRow(ctx, `SELECT id FROM families WHERE join_code = $1`, joinCode).Scan(&familyID)

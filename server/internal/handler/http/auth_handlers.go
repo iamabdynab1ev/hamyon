@@ -9,10 +9,16 @@ import (
 )
 
 type registerFamilyRequest struct {
+	// FamilyName необязательно: если не прислали, берём имя человека. Тот, кто
+	// просто заводит себе учётную запись, о названии семьи не думает.
 	FamilyName string `json:"familyName"`
 	Login      string `json:"login"`
 	Name       string `json:"name"`
 	Password   string `json:"password"`
+}
+
+type linkFamilyRequest struct {
+	JoinCode string `json:"joinCode"`
 }
 
 type joinFamilyRequest struct {
@@ -44,8 +50,7 @@ func (h *Handler) registerFamily(w http.ResponseWriter, r *http.Request) {
 	}
 	familyName := strings.TrimSpace(req.FamilyName)
 	if familyName == "" {
-		writeError(w, http.StatusBadRequest, "familyName is required")
-		return
+		familyName = strings.TrimSpace(req.Name)
 	}
 	if len(familyName) > maxNameLength {
 		writeError(w, http.StatusBadRequest, "familyName is too long")
@@ -178,4 +183,31 @@ func validCredentials(w http.ResponseWriter, login, password, name string) bool 
 		return true
 	}
 	return false
+}
+
+// linkFamily привязывает уже вошедшего человека к семье того, чей код он ввёл.
+// Код — это приглашение: кто его дал, тот и главный.
+func (h *Handler) linkFamily(w http.ResponseWriter, r *http.Request) {
+	identity, _ := auth.IdentityFrom(r.Context())
+
+	var req linkFamilyRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	joinCode := strings.ToUpper(strings.TrimSpace(req.JoinCode))
+	if joinCode == "" {
+		writeError(w, http.StatusBadRequest, "joinCode is required")
+		return
+	}
+
+	user, err := h.repo.LinkToFamily(r.Context(), identity.UserID, joinCode)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	// Семья сменилась, а в токене записана прежняя — выдаём новый, иначе
+	// следующий запрос ушёл бы не в ту семью.
+	h.respondWithSession(w, user, "")
 }

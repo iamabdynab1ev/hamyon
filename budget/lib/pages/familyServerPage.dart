@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:hamyon/main.dart';
 import 'package:hamyon/colors.dart';
+import 'package:hamyon/functions.dart';
 import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/struct/languageMap.dart';
 import 'package:hamyon/struct/settings.dart';
@@ -200,6 +201,7 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
             text: "family-server-description".tr(),
             fontSize: 14,
             maxLines: 5,
+            textAlign: TextAlign.center,
             textColor: getColor(context, "textLight"),
           ),
           const SizedBox(height: 15),
@@ -231,15 +233,7 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
               icon: Icons.dns_outlined,
             ),
             const SizedBox(height: 10),
-          ] else
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                icon: const Icon(Icons.dns_outlined, size: 18),
-                label: Text("other-server".tr()),
-                onPressed: () => setState(() => showServerField = true),
-              ),
-            ),
+          ],
           if (isRegistering) ...[
             TextInput(
               labelText: "full-name".tr(),
@@ -294,7 +288,19 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
               child: GoogleSignInButtonForPlatform(onIdToken: signInWithGoogle),
             ),
           ],
-          const SizedBox(height: 20),
+          // Смена адреса сервера — редкий случай, поэтому в самом низу и мелко.
+          if (showServerField == false)
+            Center(
+              child: TextButton(
+                onPressed: () => setState(() => showServerField = true),
+                child: TextFont(
+                  text: "other-server".tr(),
+                  fontSize: 13,
+                  textColor: getColor(context, "textLight"),
+                ),
+              ),
+            ),
+          const SizedBox(height: 10),
         ],
       ),
     );
@@ -556,7 +562,10 @@ class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
   String get label {
     if (widget.forceButtonName != null) return widget.forceButtonName!;
     if (FamilyServer.isSignedIn) return FamilyServer.currentUserName;
-    return "sign-in-or-register".tr();
+    // В боковом меню мало места, длинная надпись там обрезается многоточием.
+    return widget.navigationSidebarButton
+        ? "login".tr()
+        : "sign-in-or-register".tr();
   }
 
   IconData get icon {
@@ -679,35 +688,50 @@ class WelcomeSignInPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: getColor(context, "background"),
+      backgroundColor: Theme.of(context).canvasColor,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
+            padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 20, vertical: 30),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
+              constraints: const BoxConstraints(maxWidth: 460),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const SizedBox(height: 30),
-                  Icon(
-                    appStateSettings["outlinedIcons"]
-                        ? Icons.account_balance_wallet_outlined
-                        : Icons.account_balance_wallet_rounded,
-                    size: 64,
-                    color: Theme.of(context).colorScheme.primary,
+                  Container(
+                    padding: const EdgeInsetsDirectional.all(18),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary,
+                      borderRadius: BorderRadiusDirectional.circular(22),
+                    ),
+                    child: Icon(
+                      Icons.account_balance_wallet_rounded,
+                      size: 38,
+                      color: Theme.of(context).colorScheme.onPrimary,
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                   TextFont(
                     text: globalAppName,
-                    fontSize: 32,
+                    fontSize: 30,
                     fontWeight: FontWeight.bold,
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 20),
-                  // Вход и регистрация — та же форма, что в настройках: одно
-                  // поведение в двух местах, а не две расходящиеся копии.
-                  FamilyServerSignInForm(onSignedIn: () {}),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 22),
+                  // Карточка собрана тем же рецептом, что остальные блоки
+                  // приложения: цвет контейнера и общая тень. Свой цвет и своя
+                  // тень выбивались бы из общего вида.
+                  Container(
+                    decoration: BoxDecoration(
+                      color: getColor(context, "lightDarkAccentHeavyLight"),
+                      borderRadius: BorderRadiusDirectional.circular(20),
+                      boxShadow: boxShadowCheck(boxShadowGeneral(context)),
+                    ),
+                    padding:
+                        const EdgeInsetsDirectional.symmetric(vertical: 10),
+                    child: FamilyServerSignInForm(onSignedIn: () {}),
+                  ),
                 ],
               ),
             ),

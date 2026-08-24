@@ -16,6 +16,7 @@ import 'package:hamyon/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hamyon/pages/familyServerPage.dart';
+import 'package:hamyon/struct/familyServer.dart';
 import 'package:flutter/material.dart';
 import 'package:hamyon/colors.dart';
 import 'package:timer_builder/timer_builder.dart';
@@ -124,10 +125,12 @@ class NavigationSidebarState extends State<NavigationSidebar> {
                 start: MediaQuery.viewPaddingOf(context).left),
             child: IgnorePointer(
               ignoring: appStateSettings["hasOnboarded"] == false ||
+                  FamilyServer.isSignedIn == false ||
                   lockAppWaitForRestart == true,
               child: AnimatedOpacity(
                 duration: Duration(milliseconds: 500),
                 opacity: appStateSettings["hasOnboarded"] == false ||
+                        FamilyServer.isSignedIn == false ||
                         lockAppWaitForRestart == true
                     ? 0.3
                     : 1,

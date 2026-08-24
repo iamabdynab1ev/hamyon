@@ -31,7 +31,7 @@ type Handler struct {
 	accountLimiter  *limiter
 	registerLimiter *limiter
 
-	rates  *ratesCache
+	rates  *ratesCaches
 	google *auth.GoogleVerifier
 }
 
@@ -44,7 +44,7 @@ func New(cfg config.Config, repo *repository.Repository, store *storage.Store, l
 		signInLimiter:   newLimiter(20, 5*time.Minute),
 		accountLimiter:  newLimiter(20, 15*time.Minute),
 		registerLimiter: newLimiter(5, time.Hour),
-		rates:           &ratesCache{},
+		rates:           &ratesCaches{},
 		google:          auth.NewGoogleVerifier(cfg.GoogleClientIDs),
 	}
 }
@@ -96,8 +96,14 @@ func (h *Handler) Routes() http.Handler {
 			private.Post("/family/members/{userID}/active", h.setMemberActive)
 
 			private.Post("/attachments", h.uploadAttachment)
+			private.Get("/attachments", h.attachments)
+			private.Delete("/attachments/{key}", h.deleteAttachment)
+
+			private.Post("/me/password", h.changePassword)
+			private.Post("/family/members/{userID}/password", h.setMemberPassword)
 
 			private.Get("/exchange-rates/national-bank", h.nationalBankRates)
+			private.Get("/exchange-rates/world", h.worldRates)
 
 			private.Get("/comments/unread", h.unreadComments)
 			private.Get("/transactions/{transactionPk}/comments", h.comments)

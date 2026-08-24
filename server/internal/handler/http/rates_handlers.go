@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -17,7 +18,11 @@ import (
 // Заодно сервер ходит туда один раз на всех, а не с каждого устройства: курсы
 // меняются раз в день.
 const (
-	nationalBankURL     = "https://nbt.tj/ru/kurs/export_xml.php?export=xmlout&date="
+	nationalBankURL = "https://nbt.tj/ru/kurs/export_xml.php?export=xmlout&date="
+	// Мировые курсы: Нацбанк публикует три десятка валют, остальные берутся
+	// отсюда. Через свой сервер по той же причине — один запрос на всех и
+	// никакой зависимости от чужого адреса в каждом приложении.
+	worldRatesURL       = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json"
 	nationalBankTTL     = 6 * time.Hour
 	nationalBankTimeout = 20 * time.Second
 	nationalBankMaxSize = 4 << 20
@@ -30,8 +35,14 @@ type ratesCache struct {
 	fetchedAt time.Time
 }
 
+// Оба источника кэшируются одинаково, поэтому у сервера их два.
+type ratesCaches struct {
+	nationalBank ratesCache
+	world        ratesCache
+}
+
 func (h *Handler) nationalBankRates(w http.ResponseWriter, r *http.Request) {
-	body, err := h.rates.get(r.Context(), h.httpClient())
+	body, err := h.rates.nationalBank.get(r.Context(), h.httpClient())
 	if err != nil {
 		h.log.Error("national bank rates", "error", err)
 		writeError(w, http.StatusBadGateway, "exchange rates are unavailable")
@@ -50,6 +61,23 @@ func (h *Handler) nationalBankRates(w http.ResponseWriter, r *http.Request) {
 // поэтому кэш сбрасывается и при смене суток.
 func (c *ratesCache) get(ctx context.Context, client *http.Client) ([]byte, error) {
 	return c.getFrom(ctx, client, nationalBankURL)
+}
+
+// worldRates отдаёт курсы валют, которых нет у Нацбанка.
+func (h *Handler) worldRates(w http.ResponseWriter, r *http.Request) {
+	body, err := h.rates.world.getFrom(r.Context(), h.httpClient(), worldRatesURL)
+	if err != nil {
+		h.log.Error("world rates", "error", err)
+		writeError(w, http.StatusBadGateway, "exchange rates are unavailable")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	if _, err := w.Write(body); err != nil {
+		h.log.Error("send world rates", "error", err)
+	}
 }
 
 // getFrom вынесен отдельно, чтобы проверки могли подставить свой адрес вместо
@@ -82,7 +110,13 @@ func (c *ratesCache) getFrom(ctx context.Context, client *http.Client, baseURL s
 
 func fetchNationalBank(ctx context.Context, client *http.Client, baseURL, day string) ([]byte, error) {
 	// Адрес задан в коде целиком, из запроса сюда ничего не попадает.
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+day, nil)
+	url := baseURL
+	// К адресу Нацбанка дата дописывается, у мирового источника её нет.
+	if strings.HasSuffix(baseURL, "date=") || strings.HasSuffix(baseURL, "?date=") {
+		url = baseURL + day
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("rates build request: %w", err)
 	}

@@ -9,6 +9,7 @@ import 'package:hamyon/widgets/settingsContainers.dart';
 import 'package:hamyon/widgets/textWidgets.dart';
 import 'package:provider/provider.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hamyon/widgets/pieChart.dart';
 import 'package:flutter/material.dart';
 
 // Сводка для владельца семьи. После синхронизации на его устройстве лежат
@@ -33,7 +34,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
   DashboardPeriod period = DashboardPeriod.month;
   DashboardTotals? current;
   DashboardTotals? previous;
-  Map<String, String> categoryNames = {};
+  Map<String, TransactionCategory> categoriesByPk = {};
   bool isLoading = true;
   String loadError = "";
 
@@ -91,9 +92,9 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
       setState(() {
         current = DashboardTotals.from(currentTransactions, allWallets);
         previous = DashboardTotals.from(previousTransactions, allWallets);
-        categoryNames = {
+        categoriesByPk = {
           for (TransactionCategory category in categories)
-            category.categoryPk: category.name
+            category.categoryPk: category
         };
         isLoading = false;
       });
@@ -155,7 +156,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
           DashboardBody(
             current: current!,
             previous: previous!,
-            categoryNames: categoryNames,
+            categoriesByPk: categoriesByPk,
           ),
       ],
     );
@@ -240,13 +241,13 @@ class DashboardBody extends StatelessWidget {
   const DashboardBody({
     required this.current,
     required this.previous,
-    required this.categoryNames,
+    required this.categoriesByPk,
     super.key,
   });
 
   final DashboardTotals current;
   final DashboardTotals previous;
-  final Map<String, String> categoryNames;
+  final Map<String, TransactionCategory> categoriesByPk;
 
   @override
   Widget build(BuildContext context) {
@@ -291,26 +292,35 @@ class DashboardBody extends StatelessWidget {
             DashboardEmpty(text: "no-transactions-found".tr())
           else
             for (MapEntry<String, PersonTotals> person in people)
-              SettingsContainer(
-                title: person.key.isEmpty ? "unknown-member".tr() : person.key,
-                description: "${"expense".tr()}: "
-                    "${convertToMoney(allWallets, person.value.expense)}"
-                    " · ${"income".tr()}: "
-                    "${convertToMoney(allWallets, person.value.income)}"
-                    " · ${person.value.count}",
-                icon: Icons.person_outline_rounded,
+              PersonSpendingRow(
+                name: person.key.isEmpty ? "unknown-member".tr() : person.key,
+                totals: person.value,
+                shareOfTotal: current.expense <= 0
+                    ? 0
+                    : person.value.expense / current.expense,
+                allWallets: allWallets,
               ),
           const SizedBox(height: 15),
           DashboardSectionTitle(title: "spending-by-category".tr()),
           if (categories.isEmpty)
             DashboardEmpty(text: "no-transactions-found".tr())
           else
-            for (MapEntry<String, double> category in categories.take(8))
-              SettingsContainer(
-                title: categoryNames[category.key] ?? "category".tr(),
-                description: convertToMoney(allWallets, category.value),
-                icon: Icons.pie_chart_outline_rounded,
+            SizedBox(
+              height: 275,
+              child: PieChartWrapper(
+                pieChartDisplayStateKey: GlobalKey<PieChartDisplayState>(),
+                data: [
+                  for (MapEntry<String, double> category in categories)
+                    if (categoriesByPk[category.key] != null)
+                      CategoryWithTotal(
+                        category: categoriesByPk[category.key]!,
+                        total: category.value,
+                      )
+                ],
+                totalSpent: current.expense,
+                setSelectedCategory: (categoryPk, category) {},
               ),
+            ),
           const SizedBox(height: 25),
         ],
     );
@@ -407,6 +417,85 @@ class DashboardChangeLabel extends StatelessWidget {
       textColor: isGood
           ? getColor(context, "incomeAmount")
           : getColor(context, "expenseAmount"),
+    );
+  }
+}
+
+
+// Строка человека с полоской доли: числа рядом друг с другом сравнивать трудно,
+// а по длине полосок сразу видно, на кого уходит больше.
+class PersonSpendingRow extends StatelessWidget {
+  const PersonSpendingRow({
+    required this.name,
+    required this.totals,
+    required this.shareOfTotal,
+    required this.allWallets,
+    super.key,
+  });
+
+  final String name;
+  final PersonTotals totals;
+  final double shareOfTotal;
+  final AllWallets allWallets;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 5),
+      child: Container(
+        padding: const EdgeInsetsDirectional.all(13),
+        decoration: BoxDecoration(
+          color: getColor(context, "lightDarkAccentHeavyLight"),
+          borderRadius: BorderRadiusDirectional.circular(15),
+          boxShadow: boxShadowCheck(boxShadowGeneral(context)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextFont(
+                    text: name,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 1,
+                  ),
+                ),
+                TextFont(
+                  text: convertToMoney(allWallets, totals.expense),
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  textColor: getColor(context, "expenseAmount"),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadiusDirectional.circular(10),
+              child: LinearProgressIndicator(
+                value: shareOfTotal.clamp(0, 1),
+                minHeight: 8,
+                backgroundColor: getColor(context, "lightDarkAccent"),
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextFont(
+              text: (shareOfTotal * 100).toStringAsFixed(0) +
+                  "% · " +
+                  "income".tr() +
+                  ": " +
+                  convertToMoney(allWallets, totals.income) +
+                  " · " +
+                  totals.count.toString(),
+              fontSize: 13,
+              maxLines: 2,
+              textColor: getColor(context, "textLight"),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

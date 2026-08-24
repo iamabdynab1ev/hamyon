@@ -17,11 +17,20 @@ Future<bool> getExchangeRates() async {
   Map<dynamic, dynamic> cachedCurrencyExchange =
       appStateSettings["cachedCurrencyExchange"];
   try {
-    Uri url = Uri.parse(
-        "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json");
-    dynamic response = await http.get(url);
-    if (response.statusCode == 200) {
-      cachedCurrencyExchange = json.decode(response.body)?["usd"];
+    // Со своим сервером идём через него, без входа — напрямую: курсы нужны и
+    // тому, кто ещё не вошёл.
+    final String body;
+    if (FamilyServer.isSignedIn) {
+      body = utf8.decode(await FamilyServer.worldRates());
+    } else {
+      final Uri url = Uri.parse(
+          "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json");
+      final http.Response response = await http.get(url);
+      if (response.statusCode != 200) throw ("world rates: ${response.statusCode}");
+      body = response.body;
+    }
+    {
+      cachedCurrencyExchange = json.decode(body)?["usd"];
     }
   } catch (e) {
     print("Error getting currency rates: " + e.toString());

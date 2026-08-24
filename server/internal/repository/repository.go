@@ -468,3 +468,77 @@ func scanUsers(rows userRows) ([]domain.User, error) {
 	}
 	return users, rows.Err()
 }
+
+// SetPassword меняет пароль. Прежний хеш при этом теряется, поэтому вызывать
+// стоит только после проверки, что человек знает старый пароль или что меняет
+// его главный.
+func (r *Repository) SetPassword(ctx context.Context, userID, passwordHash string) error {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE users SET password_hash = $2 WHERE id = $1`, userID, passwordHash)
+	if err != nil {
+		return fmt.Errorf("repository set password: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// SetMemberPassword — главный задаёт новый пароль своему клиенту. Восстановить
+// забытый пароль иначе некому: почты у клиента может и не быть.
+func (r *Repository) SetMemberPassword(ctx context.Context, familyID, userID, passwordHash string) error {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE users SET password_hash = $3
+		  WHERE id = $1 AND family_id = $2 AND role <> 'owner'`,
+		userID, familyID, passwordHash)
+	if err != nil {
+		return fmt.Errorf("repository set member password: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// DeleteAttachment убирает вложение семьи и возвращает ключ, по которому лежит
+// содержимое: без этого файлы копились бы на диске вечно.
+func (r *Repository) DeleteAttachment(ctx context.Context, familyID, publicKey string) (string, error) {
+	var storageKey string
+	err := r.pool.QueryRow(ctx,
+		`DELETE FROM attachments WHERE family_id = $1 AND public_key = $2
+		 RETURNING storage_key`,
+		familyID, publicKey,
+	).Scan(&storageKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("repository delete attachment: %w", err)
+	}
+	return storageKey, nil
+}
+
+// Attachments перечисляет вложения семьи, чтобы их было видно и можно было
+// убрать ненужные.
+func (r *Repository) Attachments(ctx context.Context, familyID string) ([]domain.Attachment, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, public_key, name, mime_type, size_bytes, created_at
+		   FROM attachments WHERE family_id = $1 ORDER BY created_at DESC`,
+		familyID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("repository attachments: %w", err)
+	}
+	defer rows.Close()
+
+	list := make([]domain.Attachment, 0, 16)
+	for rows.Next() {
+		var attachment domain.Attachment
+		if err := rows.Scan(&attachment.ID, &attachment.PublicKey, &attachment.Name,
+			&attachment.MimeType, &attachment.SizeBytes, &attachment.CreatedAt); err != nil {
+			return nil, fmt.Errorf("repository scan attachment: %w", err)
+		}
+		list = append(list, attachment)
+	}
+	return list, rows.Err()
+}

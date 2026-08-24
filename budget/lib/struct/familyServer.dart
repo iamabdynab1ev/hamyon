@@ -399,6 +399,14 @@ class FamilyServer {
     return response.bodyBytes;
   }
 
+  // Мировые курсы — через свой сервер по той же причине, что и курсы
+  // Нацбанка: один запрос на всех и никакой зависимости от чужого адреса.
+  static Future<List<int>> worldRates() async {
+    final http.Response response =
+        await _send("GET", "exchange-rates/world", expectJson: false);
+    return response.bodyBytes;
+  }
+
   static Future<void> deleteFile(String name) async {
     await _request("DELETE", "sync/files/${Uri.encodeComponent(name)}");
   }

@@ -6,6 +6,8 @@ import 'package:hamyon/widgets/openBottomSheet.dart';
 import 'package:hamyon/widgets/outlinedButtonStacked.dart';
 import 'package:hamyon/widgets/settingsContainers.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hamyon/colors.dart';
+import 'package:hamyon/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
 
 // Раздел «учётная запись». Раньше это был вход в Google, через который шли
@@ -50,15 +52,39 @@ class AccountsPageState extends State<AccountsPage> {
                 : Icons.person_rounded,
             onTap: openFamilyServer,
           )
-        else
+        else ...[
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 20, vertical: 10),
+            child: Column(
+              children: [
+                TextFont(
+                  text: "not-signed-in".tr(),
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                ),
+                const SizedBox(height: 6),
+                TextFont(
+                  text: "family-server-description".tr(),
+                  fontSize: 14,
+                  textAlign: TextAlign.center,
+                  maxLines: 5,
+                  textColor: getColor(context, "textLight"),
+                ),
+              ],
+            ),
+          ),
           SettingsContainerOutlined(
-            title: "family-server".tr(),
+            title: "sign-in-or-register".tr(),
             icon: appStateSettings["outlinedIcons"]
-                ? Icons.cloud_outlined
-                : Icons.cloud_rounded,
+                ? Icons.person_add_outlined
+                : Icons.person_add_rounded,
             isExpanded: false,
             onTap: openFamilyServer,
           ),
+        ],
         if (FamilyServer.isSignedIn)
           SettingsContainer(
             title: "server".tr(),

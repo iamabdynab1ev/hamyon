@@ -539,7 +539,7 @@ class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
   String get label {
     if (widget.forceButtonName != null) return widget.forceButtonName!;
     if (FamilyServer.isSignedIn) return FamilyServer.currentUserName;
-    return "family-server".tr();
+    return "sign-in-or-register".tr();
   }
 
   IconData get icon {
@@ -549,8 +549,8 @@ class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
           : Icons.person_rounded;
     }
     return appStateSettings["outlinedIcons"]
-        ? Icons.cloud_outlined
-        : Icons.cloud_rounded;
+        ? Icons.person_add_outlined
+        : Icons.person_add_rounded;
   }
 
   @override

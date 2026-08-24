@@ -254,13 +254,15 @@ class MorePages extends StatelessWidget {
             icon: appStateSettings["outlinedIcons"]
                 ? Icons.groups_outlined
                 : Icons.groups_rounded,
+            // Не вошедшему нужно сказать, что тут делать: по надписи
+            // «Учётная запись» никто не догадается, что там регистрируются.
             description: FamilyServer.isSignedIn
                 ? FamilyServer.currentUserName +
                     " · " +
                     (FamilyServer.isOwner
                         ? "role-owner".tr()
                         : "role-member".tr())
-                : null,
+                : "sign-in-or-register".tr(),
             isOutlined: true,
           ),
           if (hasSideNavigation == false)

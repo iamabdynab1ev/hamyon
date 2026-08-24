@@ -74,7 +74,7 @@
   "sign-in-with-google": "Set up the family server",
   "onboarding-info-3": "Keep your data backed up and shared across the family.",
   "continue-without-sign-in": "Continue Without Sign In",
-  "login": "Login",
+  "login": "Sign in",
   "settings": "Settings",
   "about": "About",
   "about-app": "About {app}",
@@ -1181,8 +1181,8 @@
   "import-warning-description": "Import may fail! Please make sure you have selected a valid Hamyon [.sqlite] or [.sql] backup file",
   "duplicate-budget-question": "Duplicate Budget?",
   "duplicate-budget": "Duplicate Budget",
-  "family-server": "Family Server",
-  "family-server-description": "Connect your family's devices to your own server. Everyone adds income and expenses, and the owner sees the whole picture.",
+  "family-server": "Account",
+  "family-server-description": "Register or sign in. With an invite code you join the person who gave it to you; without one you work on your own.",
   "create-family": "Create Family",
   "join-family": "Join by Code",
   "server-address": "Server Address",
@@ -1227,5 +1227,7 @@
   "send": "Send",
   "unread-messages": "New messages",
   "role-boss": "owner",
-  "role-client": "client"
+  "role-client": "client",
+  "sign-in-or-register": "Sign in or register",
+  "not-signed-in": "You are not signed in"
 }

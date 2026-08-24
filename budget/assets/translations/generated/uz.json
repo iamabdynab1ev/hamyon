@@ -1181,8 +1181,8 @@
   "import-warning-description": "Import muvaffaqiyatsiz boʻlishi mumkin! Yaroqli Hamyon [.sqlite] yoki [.sql] zaxira faylini tanlaganingizga ishonch hosil qiling",
   "duplicate-budget-question": "Byudjet nusxalansinmi?",
   "duplicate-budget": "Byudjet nusxasi",
-  "family-server": "Oila serveri",
-  "family-server-description": "Oila qurilmalarini oʻz serveringizga ulang. Hamma daromad va xarajat kiritadi, egasi esa umumiy manzarani koʻradi.",
+  "family-server": "Hisob",
+  "family-server-description": "Roʻyxatdan oʻting yoki kiring. Taklif kodi bilan uni bergan odamga qoʻshilasiz; kodsiz oʻzingiz mustaqil ishlaysiz.",
   "create-family": "Oila yaratish",
   "join-family": "Kod boʻyicha kirish",
   "server-address": "Server manzili",
@@ -1227,5 +1227,7 @@
   "send": "Yuborish",
   "unread-messages": "Yangi xabarlar",
   "role-boss": "asosiy",
-  "role-client": "mijoz"
+  "role-client": "mijoz",
+  "sign-in-or-register": "Kirish yoki roʻyxatdan oʻtish",
+  "not-signed-in": "Siz kirmagansiz"
 }

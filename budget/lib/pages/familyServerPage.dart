@@ -18,6 +18,10 @@ import 'package:hamyon/widgets/settingsContainers.dart';
 import 'package:hamyon/widgets/textInput.dart';
 import 'package:hamyon/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hamyon/database/tables.dart';
+import 'package:hamyon/struct/databaseGlobal.dart';
+import 'package:hamyon/widgets/openPopup.dart';
+import 'package:hamyon/widgets/framework/popupFramework.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
@@ -132,18 +136,63 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
         return;
       }
 
+      // Записи с этого устройства уедут к главному при первой же
+      // синхронизации. Спрашиваем заранее: человек мог вести здесь личные
+      // траты и не ждать, что их увидит кто-то ещё.
+      final bool? keepRecords = await askWhatToDoWithRecords();
+      if (keepRecords == null) return;
+
       await FamilyServer.requestAccess(
           serverUrl: serverUrl,
           joinCode: joinCode,
           login: login,
           name: name,
           password: password);
+
+      if (keepRecords == false) await database.deleteEverything();
       startWaitingForApproval();
     } catch (error) {
       showError(error);
     } finally {
       if (mounted) setState(() => isBusy = false);
     }
+  }
+
+  // Возвращает true — перенести записи, false — стереть, null — человек
+  // передумал и никуда не идёт.
+  Future<bool?> askWhatToDoWithRecords() async {
+    // Записей нет — и спрашивать не о чем.
+    final List<Transaction> existing =
+        await database.getAllNewTransactions(DateTime(2000));
+    if (existing.isEmpty) return true;
+
+    return await openPopup<bool>(
+      context,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.help_outline_rounded
+          : Icons.help_rounded,
+      title: "what-about-your-records".tr(),
+      description: "what-about-your-records-description".tr(),
+      onSubmitLabel: "keep-my-records".tr(),
+      onSubmit: () => popRoute(context, true),
+      onCancelLabel: "start-clean".tr(),
+      onCancel: () async {
+        popRoute(context);
+        final dynamic confirmed = await openPopup(
+          context,
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.warning_outlined
+              : Icons.warning_rounded,
+          title: "start-clean".tr(),
+          description: "start-clean-warning".tr(),
+          onSubmitLabel: "start-clean".tr(),
+          onSubmit: () => popRoute(context, true),
+          onCancelLabel: "cancel".tr(),
+          onCancel: () => popRoute(context, null),
+        );
+        if (mounted && confirmed == true) popRoute(context, false);
+      },
+    );
   }
 
   Future<void> signInWithGoogle(String idToken) async {
@@ -388,6 +437,55 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
     }
   }
 
+  // Уже вошедший вводит чужой код и переходит к тому, кто его дал.
+  Future<void> askForOwnerCode() async {
+    String entered = "";
+    final dynamic result = await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "join-someone".tr(),
+        subtitle: "join-someone-description".tr(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextInput(
+              labelText: "invite-code".tr(),
+              onChanged: (value) => entered = value,
+              onSubmitted: (_) => popRoute(context, true),
+              icon: Icons.key_outlined,
+            ),
+            const SizedBox(height: 15),
+            Button(
+              label: "join-someone".tr(),
+              onTap: () => popRoute(context, true),
+            ),
+          ],
+        ),
+      ),
+    );
+    final String code = result == true ? entered : "";
+    if (code.trim().isEmpty) return;
+
+    setState(() => isBusy = true);
+    try {
+      await FamilyServer.linkToOwner(code.trim());
+      await loadMembers();
+      openSnackbar(SnackbarMessage(
+        title: "join-someone".tr(),
+        icon: Icons.check_rounded,
+      ));
+      widget.onChanged();
+    } on FamilyServerException catch (e) {
+      openSnackbar(SnackbarMessage(
+        title: "an-error-occured".tr(),
+        description: e.message,
+        icon: Icons.error_outline_rounded,
+      ));
+    } finally {
+      if (mounted) setState(() => isBusy = false);
+    }
+  }
+
   Future<void> decideRequest(FamilyMember request, bool allow) async {
     setState(() => isBusy = true);
     try {
@@ -463,6 +561,17 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
           description: FamilyServer.baseUrl,
           icon: Icons.dns_outlined,
         ),
+        // Присоединиться к кому-то может только тот, за кем самим ещё никто
+        // не идёт: уйдя, он оставил бы своих клиентов без главного.
+        if (members != null && members!.length <= 1)
+          SettingsContainer(
+            title: "join-someone".tr(),
+            description: "join-someone-description".tr(),
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.link_outlined
+                : Icons.link_rounded,
+            onTap: askForOwnerCode,
+          ),
         // Код приглашения выдаёт сервер только владельцу, поэтому у остальных
         // этой строки просто нет.
         if (FamilyServer.isOwner && joinCode.isNotEmpty)

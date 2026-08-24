@@ -31,7 +31,8 @@ type Handler struct {
 	accountLimiter  *limiter
 	registerLimiter *limiter
 
-	rates *ratesCache
+	rates  *ratesCache
+	google *auth.GoogleVerifier
 }
 
 func New(cfg config.Config, repo *repository.Repository, store *storage.Store, log *slog.Logger) *Handler {
@@ -44,6 +45,7 @@ func New(cfg config.Config, repo *repository.Repository, store *storage.Store, l
 		accountLimiter:  newLimiter(20, 15*time.Minute),
 		registerLimiter: newLimiter(5, time.Hour),
 		rates:           &ratesCache{},
+		google:          auth.NewGoogleVerifier(cfg.GoogleClientIDs),
 	}
 }
 
@@ -60,6 +62,14 @@ func (h *Handler) Routes() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	// Приложение спрашивает, что этот сервер умеет: показывать ли кнопку входа
+	// через Google, зависит от того, настроен ли он здесь.
+	router.Get("/api/v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"googleSignIn": h.google.Enabled(),
+		})
+	})
+
 	// Короткий путь: эта ссылка сохраняется в заметке операции и открывается
 	// без авторизации, поэтому она живёт вне /api/v1.
 	router.Get("/a/{key}", h.downloadAttachment)
@@ -71,6 +81,8 @@ func (h *Handler) Routes() http.Handler {
 			Post("/auth/join-family", h.joinFamily)
 		api.With(h.limitByIP(h.signInLimiter)).
 			Post("/auth/login", h.login)
+		api.With(h.limitByIP(h.signInLimiter)).
+			Post("/auth/google", h.googleSignIn)
 
 		api.Group(func(private chi.Router) {
 			private.Use(h.authenticate)

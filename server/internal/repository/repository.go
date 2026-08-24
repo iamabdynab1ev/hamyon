@@ -149,14 +149,18 @@ func insertUser(ctx context.Context, q querier, familyID, login, name, passwordH
 		familyID, login, name, passwordHash, role, status,
 	).Scan(&user.ID, &user.Status, &user.CreatedAt)
 
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+	if isUniqueViolation(err) {
 		return domain.User{}, domain.ErrLoginTaken
 	}
 	if err != nil {
 		return domain.User{}, fmt.Errorf("repository insert user: %w", err)
 	}
 	return user, nil
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation
 }
 
 func (r *Repository) UserByLogin(ctx context.Context, login string) (domain.User, string, error) {

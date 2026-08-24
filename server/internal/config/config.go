@@ -31,6 +31,11 @@ type Config struct {
 
 	// MaxFamilyStorage ограничивает, сколько места занимают файлы одной семьи.
 	MaxFamilyStorage int64
+
+	// GoogleClientIDs — идентификаторы нашего приложения у Google, по одному на
+	// платформу. Ими проверяется, что токен выписан именно нам. Пока список
+	// пуст, вход через Google выключен, и приложение показывает только пароль.
+	GoogleClientIDs []string
 }
 
 func Load() (Config, error) {
@@ -51,6 +56,7 @@ func Load() (Config, error) {
 		PublicURL:         strings.TrimRight(env("PUBLIC_URL", ""), "/"),
 		TrustProxyHeaders: env("TRUST_PROXY_HEADERS", "") == "true",
 		MaxFamilyStorage:  2 << 30,
+		GoogleClientIDs:   splitAndTrim(env("GOOGLE_CLIENT_IDS", "")),
 	}
 
 	if strings.TrimSpace(cfg.DatabaseURL) == "" {
@@ -85,6 +91,20 @@ func Load() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func splitAndTrim(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func env(key, fallback string) string {

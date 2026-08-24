@@ -987,9 +987,31 @@ class CustomMaterialPageRoute extends MaterialPageRoute {
         );
 }
 
+// Закрывает текущий экран.
+//
+// Часто вызывается после ожидания: дождались ответа сервера или базы, а экран
+// за это время могли закрыть. Обращение к закрытому экрану роняет приложение,
+// поэтому здесь проверка: если его уже нет, закрывать нечего.
+// usableContext возвращает экран, к которому можно обращаться, или ничего.
+//
+// Два разных случая, и путать их нельзя:
+//
+// Экран не передали — значит просят общий экран приложения. Так вызывают из
+// мест, у которых своего экрана нет вовсе.
+//
+// Экран передали, но его уже закрыли, пока шло ожидание. Подменять его общим
+// нельзя: закрылся бы или открылся не тот экран, а тот, который человек
+// открыл только что. Правильный ответ — не делать ничего.
+BuildContext? usableContext(BuildContext? context) {
+  if (context == null) {
+    final BuildContext? fallback = navigatorKey.currentContext;
+    return fallback != null && fallback.mounted ? fallback : null;
+  }
+  return context.mounted ? context : null;
+}
+
 popRoute<T extends Object?>(BuildContext? context, [T? result]) {
-  BuildContext? contextToPop = context;
-  if (context == null) contextToPop = navigatorKey.currentContext;
+  BuildContext? contextToPop = usableContext(context);
   if (contextToPop == null) return;
   Navigator.of(contextToPop, rootNavigator: false).pop(result);
   // bool hasPopped = false;
@@ -1006,15 +1028,13 @@ popRoute<T extends Object?>(BuildContext? context, [T? result]) {
 
 Future<bool> maybePopRoute<T extends Object?>(BuildContext? context,
     [T? result]) async {
-  BuildContext? contextToPop = context;
-  if (context == null) contextToPop = navigatorKey.currentContext;
+  BuildContext? contextToPop = usableContext(context);
   if (contextToPop == null) return false;
   return Navigator.of(contextToPop, rootNavigator: false).maybePop(result);
 }
 
 popAllRoutes(BuildContext? context) {
-  BuildContext? contextToPop = context;
-  if (context == null) contextToPop = navigatorKey.currentContext;
+  BuildContext? contextToPop = usableContext(context);
   if (contextToPop == null) return;
   Navigator.of(contextToPop, rootNavigator: false)
       .popUntil((route) => route.isFirst);
@@ -1022,8 +1042,7 @@ popAllRoutes(BuildContext? context) {
 
 Future<dynamic> pushRoute(BuildContext? context, Widget page,
     {String? routeName}) async {
-  BuildContext? contextToPush = context;
-  if (context == null) contextToPush = navigatorKey.currentContext;
+  BuildContext? contextToPush = usableContext(context);
   if (contextToPush == null) return;
 
   minimizeKeyboard(contextToPush);

@@ -33,9 +33,12 @@ Future<T?> openPopup<T extends Object?>(
   VoidCallback? onExtra2,
   bool barrierDismissible = true,
 }) {
-  if ((contextPassed ?? navigatorKey.currentContext) == null)
-    return Future.error("No context");
-  BuildContext context = contextPassed ?? navigatorKey.currentContext!;
+  // Экран мог закрыться, пока шло ожидание перед вызовом. Окно поверх
+  // закрытого экрана открывать нельзя, а подменять его другим — тем более:
+  // человек увидел бы вопрос не там, где ожидал.
+  final BuildContext? usable = usableContext(contextPassed);
+  if (usable == null) return Future<T?>.value(null);
+  BuildContext context = usable;
 
   minimizeKeyboard(context);
   return showGeneralDialog(

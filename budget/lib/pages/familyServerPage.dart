@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:hamyon/main.dart';
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/struct/familyServer.dart';
@@ -8,6 +10,7 @@ import 'package:hamyon/widgets/globalSnackbar.dart';
 import 'package:hamyon/widgets/navigationFramework.dart';
 import 'package:hamyon/widgets/navigationSidebar.dart';
 import 'package:hamyon/widgets/openBottomSheet.dart';
+import 'package:hamyon/widgets/googleSignInButton.dart';
 import 'package:hamyon/widgets/openSnackbar.dart';
 import 'package:hamyon/widgets/settingsContainers.dart';
 import 'package:hamyon/widgets/textInput.dart';
@@ -16,7 +19,10 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
-enum FamilyServerFormMode { signIn, createFamily, joinFamily }
+// Два пути: войти, если запись уже есть, или завести её. При регистрации можно
+// вписать код приглашения — тогда человек попадает не к себе, а к тому, кто
+// код дал, и ждёт его согласия.
+enum FamilyServerFormMode { signIn, register }
 
 class FamilyServerPage extends StatefulWidget {
   const FamilyServerPage({super.key});
@@ -52,60 +58,130 @@ class FamilyServerSignInForm extends StatefulWidget {
 class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
   FamilyServerFormMode mode = FamilyServerFormMode.signIn;
   bool isBusy = false;
+  bool googleAvailable = false;
+
+  // Пока главный не согласился, работать нечем. Экран ждёт и сам входит, как
+  // только доступ откроют, — человеку не нужно гадать, когда пробовать снова.
+  bool waitingForApproval = false;
+  Timer? approvalTimer;
 
   String serverUrl = "";
   String login = "";
   String password = "";
   String name = "";
-  String familyName = "";
   String joinCode = "";
 
   @override
   void initState() {
     super.initState();
     serverUrl = FamilyServer.baseUrl;
+    checkGoogleAvailable();
+  }
+
+  @override
+  void dispose() {
+    approvalTimer?.cancel();
+    super.dispose();
+  }
+
+  // Кнопку Google показываем, только если сервер для неё настроен: иначе она
+  // вела бы в отказ.
+  Future<void> checkGoogleAvailable() async {
+    if (serverUrl.trim().isEmpty) return;
+    final bool available = await FamilyServer.supportsGoogleSignIn(serverUrl);
+    if (mounted) setState(() => googleAvailable = available);
+  }
+
+  void showError(Object error) {
+    openSnackbar(SnackbarMessage(
+      title: "sign-in-error".tr(),
+      description: error is FamilyServerException
+          ? error.message
+          : error.toString(),
+      icon: Icons.error_outline_rounded,
+    ));
   }
 
   Future<void> submit() async {
     setState(() => isBusy = true);
     try {
-      switch (mode) {
-        case FamilyServerFormMode.signIn:
-          await FamilyServer.login(
-              serverUrl: serverUrl, login: login, password: password);
-          break;
-        case FamilyServerFormMode.createFamily:
-          await FamilyServer.registerFamily(
-              serverUrl: serverUrl,
-              familyName: familyName,
-              login: login,
-              name: name,
-              password: password);
-          break;
-        case FamilyServerFormMode.joinFamily:
-          await FamilyServer.joinFamily(
-              serverUrl: serverUrl,
-              joinCode: joinCode,
-              login: login,
-              name: name,
-              password: password);
-          break;
+      if (mode == FamilyServerFormMode.signIn) {
+        await FamilyServer.login(
+            serverUrl: serverUrl, login: login, password: password);
+        widget.onSignedIn();
+        return;
       }
-      widget.onSignedIn();
-    } on FamilyServerException catch (e) {
-      openSnackbar(SnackbarMessage(
-        title: "sign-in-error".tr(),
-        description: e.message,
-        icon: Icons.error_outline_rounded,
-      ));
+
+      if (joinCode.trim().isEmpty) {
+        // Без кода человек заводит себя сам и становится главным у себя.
+        await FamilyServer.registerFamily(
+            serverUrl: serverUrl,
+            familyName: name,
+            login: login,
+            name: name,
+            password: password);
+        widget.onSignedIn();
+        return;
+      }
+
+      await FamilyServer.requestAccess(
+          serverUrl: serverUrl,
+          joinCode: joinCode,
+          login: login,
+          name: name,
+          password: password);
+      startWaitingForApproval();
+    } catch (error) {
+      showError(error);
     } finally {
       if (mounted) setState(() => isBusy = false);
     }
   }
 
+  Future<void> signInWithGoogle(String idToken) async {
+    setState(() => isBusy = true);
+    try {
+      final bool signedIn = await FamilyServer.signInWithGoogle(
+          serverUrl: serverUrl, idToken: idToken, joinCode: joinCode);
+      if (signedIn) {
+        widget.onSignedIn();
+      } else {
+        startWaitingForApproval(withGoogle: true, idToken: idToken);
+      }
+    } catch (error) {
+      showError(error);
+    } finally {
+      if (mounted) setState(() => isBusy = false);
+    }
+  }
+
+  void startWaitingForApproval({bool withGoogle = false, String idToken = ""}) {
+    setState(() => waitingForApproval = true);
+    approvalTimer?.cancel();
+    approvalTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
+      try {
+        if (withGoogle) {
+          final bool signedIn = await FamilyServer.signInWithGoogle(
+              serverUrl: serverUrl, idToken: idToken);
+          if (!signedIn) return;
+        } else {
+          await FamilyServer.login(
+              serverUrl: serverUrl, login: login, password: password);
+        }
+        approvalTimer?.cancel();
+        if (mounted) widget.onSignedIn();
+      } catch (_) {
+        // Пока не подтвердили, сервер отвечает отказом — это ожидаемо, ждём
+        // дальше и молчим, чтобы не пугать человека каждые пять секунд.
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool needsProfile = mode != FamilyServerFormMode.signIn;
+    if (waitingForApproval) return buildWaiting(context);
+
+    final bool isRegistering = mode == FamilyServerFormMode.register;
 
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 13),
@@ -127,12 +203,8 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
                 label: Text("login".tr()),
               ),
               ButtonSegment(
-                value: FamilyServerFormMode.createFamily,
-                label: Text("create-family".tr()),
-              ),
-              ButtonSegment(
-                value: FamilyServerFormMode.joinFamily,
-                label: Text("join-family".tr()),
+                value: FamilyServerFormMode.register,
+                label: Text("register".tr()),
               ),
             ],
             selected: {mode},
@@ -144,31 +216,31 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
           TextInput(
             labelText: "server-address".tr(),
             initialValue: serverUrl,
-            onChanged: (value) => serverUrl = value,
+            onChanged: (value) {
+              serverUrl = value;
+              checkGoogleAvailable();
+            },
             icon: Icons.dns_outlined,
           ),
           const SizedBox(height: 10),
-          if (mode == FamilyServerFormMode.createFamily) ...[
+          if (isRegistering) ...[
             TextInput(
-              labelText: "family-name".tr(),
-              onChanged: (value) => familyName = value,
-              icon: Icons.groups_outlined,
+              labelText: "full-name".tr(),
+              onChanged: (value) => name = value,
+              icon: Icons.person_outline_rounded,
             ),
             const SizedBox(height: 10),
-          ],
-          if (mode == FamilyServerFormMode.joinFamily) ...[
             TextInput(
-              labelText: "invite-code".tr(),
+              labelText: "invite-code-optional".tr(),
               onChanged: (value) => joinCode = value,
               icon: Icons.key_outlined,
             ),
-            const SizedBox(height: 10),
-          ],
-          if (needsProfile) ...[
-            TextInput(
-              labelText: "your-name".tr(),
-              onChanged: (value) => name = value,
-              icon: Icons.person_outline_rounded,
+            const SizedBox(height: 5),
+            TextFont(
+              text: "invite-code-explanation".tr(),
+              fontSize: 13,
+              maxLines: 4,
+              textColor: getColor(context, "textLight"),
             ),
             const SizedBox(height: 10),
           ],
@@ -186,24 +258,71 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
           ),
           const SizedBox(height: 20),
           Button(
-            label: isBusy ? "loading".tr() : submitLabel(),
+            label: isBusy
+                ? "loading".tr()
+                : (isRegistering ? "register".tr() : "login".tr()),
             onTap: isBusy ? () {} : submit,
           ),
+          if (googleAvailable) ...[
+            const SizedBox(height: 20),
+            Center(
+              child: TextFont(
+                text: "or".tr(),
+                fontSize: 14,
+                textColor: getColor(context, "textLight"),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Center(
+              child: GoogleSignInButtonForPlatform(onIdToken: signInWithGoogle),
+            ),
+          ],
           const SizedBox(height: 20),
         ],
       ),
     );
   }
 
-  String submitLabel() {
-    switch (mode) {
-      case FamilyServerFormMode.signIn:
-        return "login".tr();
-      case FamilyServerFormMode.createFamily:
-        return "create-family".tr();
-      case FamilyServerFormMode.joinFamily:
-        return "join-family".tr();
-    }
+  Widget buildWaiting(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.all(20),
+      child: Column(
+        children: [
+          const SizedBox(height: 20),
+          Icon(
+            Icons.hourglass_top_rounded,
+            size: 60,
+            color: getColor(context, "textLight"),
+          ),
+          const SizedBox(height: 15),
+          TextFont(
+            text: "waiting-for-approval".tr(),
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+          ),
+          const SizedBox(height: 10),
+          TextFont(
+            text: "waiting-for-approval-description".tr(),
+            fontSize: 15,
+            textAlign: TextAlign.center,
+            maxLines: 5,
+            textColor: getColor(context, "textLight"),
+          ),
+          const SizedBox(height: 25),
+          const CircularProgressIndicator(),
+          const SizedBox(height: 25),
+          Button(
+            label: "cancel".tr(),
+            onTap: () {
+              approvalTimer?.cancel();
+              setState(() => waitingForApproval = false);
+            },
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -301,7 +420,7 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
             description: member.login +
                 " · " +
                 (member.isOwner ? "role-owner".tr() : "role-member".tr()) +
-                (member.isActive ? "" : " · " + "disabled".tr()),
+                (member.isActive ? "" : " · " + (member.isPending ? "awaiting-approval".tr() : "disabled".tr())),
             icon: member.isOwner
                 ? Icons.star_rounded
                 : Icons.person_outline_rounded,

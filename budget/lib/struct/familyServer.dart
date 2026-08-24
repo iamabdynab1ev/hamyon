@@ -59,23 +59,65 @@ class FamilyMember {
     required this.login,
     required this.name,
     required this.role,
-    required this.isActive,
+    required this.status,
   });
 
   final String id;
   final String login;
   final String name;
   final String role;
-  final bool isActive;
+
+  // pending — ждёт согласия главного, active — работает, disabled — доступ
+  // закрыт. Тремя состояниями, а не признаком «включён»: ждущий согласия и
+  // отключённый — разные вещи.
+  final String status;
 
   bool get isOwner => role == FamilyServer.ownerRole;
+  bool get isActive => status == "active";
+  bool get isPending => status == "pending";
 
   factory FamilyMember.fromJson(Map<String, dynamic> json) => FamilyMember(
         id: json["id"]?.toString() ?? "",
         login: json["login"]?.toString() ?? "",
         name: json["name"]?.toString() ?? "",
         role: json["role"]?.toString() ?? "member",
-        isActive: json["isActive"] == true,
+        status: json["status"]?.toString() ?? "active",
+      );
+}
+
+// Сообщение в обсуждении операции.
+class TransactionComment {
+  TransactionComment({
+    required this.id,
+    required this.transactionPk,
+    required this.authorId,
+    required this.authorName,
+    required this.body,
+    required this.createdAt,
+    required this.isRead,
+  });
+
+  final String id;
+  final String transactionPk;
+  final String authorId;
+  final String authorName;
+  final String body;
+  final DateTime createdAt;
+  final bool isRead;
+
+  bool get isMine => authorId == FamilyServer.currentUserId;
+
+  factory TransactionComment.fromJson(Map<String, dynamic> json) =>
+      TransactionComment(
+        id: json["id"]?.toString() ?? "",
+        transactionPk: json["transactionPk"]?.toString() ?? "",
+        authorId: json["authorId"]?.toString() ?? "",
+        authorName: json["authorName"]?.toString() ?? "",
+        body: json["body"]?.toString() ?? "",
+        createdAt:
+            DateTime.tryParse(json["createdAt"]?.toString() ?? "")?.toLocal() ??
+                DateTime.now(),
+        isRead: json["isRead"] == true,
       );
 }
 
@@ -132,6 +174,9 @@ class FamilyServer {
   static String get currentUserRole =>
       (appStateSettings["familyServerRole"] ?? "").toString();
 
+  static String get currentUserId =>
+      (appStateSettings["familyServerUserId"] ?? "").toString();
+
   static bool get isSignedIn => baseUrl.isNotEmpty && token.isNotEmpty;
 
   static bool get isOwner => currentUserRole == ownerRole;
@@ -151,19 +196,120 @@ class FamilyServer {
     });
   }
 
-  static Future<FamilySession> joinFamily({
+  // Регистрация по коду главного. Токена в ответ нет: работать можно будет
+  // только после того, как главный подтвердит. Возвращаем логин и пароль,
+  // чтобы экран ожидания сам вошёл, как только доступ откроют.
+  static Future<void> requestAccess({
     required String serverUrl,
     required String joinCode,
     required String login,
     required String name,
     required String password,
   }) async {
-    return _authenticate(serverUrl, "auth/join-family", {
-      "joinCode": joinCode,
-      "login": login,
-      "name": name,
-      "password": password,
-    });
+    final String normalized = normalizeServerUrl(serverUrl);
+    await _send("POST", "auth/join-family",
+        body: {
+          "joinCode": joinCode,
+          "login": login,
+          "name": name,
+          "password": password,
+        },
+        overrideBaseUrl: normalized,
+        withAuth: false);
+  }
+
+  // Что умеет этот сервер. Кнопка входа через Google показывается, только если
+  // он для неё настроен: иначе она вела бы в отказ.
+  static Future<bool> supportsGoogleSignIn(String serverUrl) async {
+    try {
+      final http.Response response = await _send("GET", "capabilities",
+          overrideBaseUrl: normalizeServerUrl(serverUrl), withAuth: false);
+      final dynamic body = json.decode(utf8.decode(response.bodyBytes));
+      return body?["googleSignIn"] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Вход через Google. Пустой код означает, что человек заводит себя сам и
+  // становится главным; с кодом — ждёт согласия того, кто код дал.
+  //
+  // Возвращает false, если доступ ещё не подтверждён.
+  static Future<bool> signInWithGoogle({
+    required String serverUrl,
+    required String idToken,
+    String joinCode = "",
+  }) async {
+    final String normalized = normalizeServerUrl(serverUrl);
+    final http.Response response = await _send("POST", "auth/google",
+        body: {"idToken": idToken, "joinCode": joinCode},
+        overrideBaseUrl: normalized,
+        withAuth: false);
+
+    if (response.statusCode == 202) return false;
+
+    final FamilySession session =
+        FamilySession.fromResponse(json.decode(utf8.decode(response.bodyBytes)));
+    await _storeSession(session, normalized);
+    return true;
+  }
+
+  // Уже вошедший человек вводит чужой код и переходит к тому, кто код дал.
+  static Future<void> linkToOwner(String joinCode) async {
+    final dynamic body =
+        await _request("POST", "family/link", body: {"joinCode": joinCode});
+    if (body == null) return;
+    // Семья сменилась, значит и токен другой.
+    await _storeSession(FamilySession.fromResponse(body), baseUrl);
+  }
+
+  // Запросы на доступ — их видит и решает только главный.
+  static Future<List<FamilyMember>> accessRequests() async {
+    final dynamic body = await _request("GET", "family/requests");
+    final List<dynamic> raw = body?["requests"] ?? [];
+    return raw
+        .map((entry) => FamilyMember.fromJson(entry as Map<String, dynamic>))
+        .toList();
+  }
+
+  static Future<void> approveAccess(String userId) async {
+    await _request("POST", "family/requests/$userId/approve");
+  }
+
+  static Future<void> rejectAccess(String userId) async {
+    await _request("POST", "family/requests/$userId/reject");
+  }
+
+  // Обсуждение операции.
+  static Future<List<TransactionComment>> comments(String transactionPk) async {
+    final dynamic body = await _request(
+        "GET", "transactions/${Uri.encodeComponent(transactionPk)}/comments");
+    final List<dynamic> raw = body?["comments"] ?? [];
+    return raw
+        .map((entry) => TransactionComment.fromJson(entry as Map<String, dynamic>))
+        .toList();
+  }
+
+  static Future<TransactionComment> addComment(
+      String transactionPk, String body) async {
+    final dynamic answer = await _request(
+        "POST", "transactions/${Uri.encodeComponent(transactionPk)}/comments",
+        body: {"body": body});
+    return TransactionComment.fromJson(answer as Map<String, dynamic>);
+  }
+
+  static Future<void> markCommentsRead(String transactionPk) async {
+    await _request("POST",
+        "transactions/${Uri.encodeComponent(transactionPk)}/comments/read");
+  }
+
+  // Непрочитанное — то, что написали другие и чего я ещё не видел.
+  static Future<List<TransactionComment>> unreadComments() async {
+    final dynamic body = await _request("GET", "comments/unread");
+    final List<dynamic> raw = body?["comments"] ?? [];
+    return raw
+        .map((entry) => TransactionComment.fromJson(entry as Map<String, dynamic>))
+        .toList();
   }
 
   static Future<FamilySession> login({

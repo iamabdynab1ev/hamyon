@@ -2,6 +2,14 @@
 <html>
 <head>
   <!--
+    Идентификатор приложения у Google для входа через учётную запись Google.
+    Он не секрет: страницу видит любой, и защищает не он, а проверка на
+    сервере, что токен выписан именно этому идентификатору.
+    Свой секрет клиента сюда класть нельзя — он здесь не нужен.
+  -->
+  <meta name="google-signin-client_id"
+        content="315207082544-i5p1l59sl37ukg0t6b96e34jvmn5gluc.apps.googleusercontent.com">
+  <!--
     If you are serving your web app in a path other than the root, change the
     href value below to reflect the base path you are serving from.
 

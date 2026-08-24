@@ -64,29 +64,68 @@ void main() {
     final List<FamilySyncFile> files = await FamilyServer.listFiles();
     expect(files.any((f) => f.ownerName == "Папа"), true);
 
-    // Участник входит по коду и попадает в ту же семью.
+    // Клиент регистрируется по коду. Работать он пока не может: запись
+    // заведена, но доступ открывает главный.
     final String joinCode = owner.joinCode;
-    final FamilySession member = await FamilyServer.joinFamily(
+    final String clientLogin = "client-$stamp@example.com";
+    await FamilyServer.requestAccess(
       serverUrl: serverUrl,
       joinCode: joinCode,
-      login: "member-$stamp@example.com",
-      name: "Сын",
+      login: clientLogin,
+      name: "Далер Раҳимов",
       password: "parol12345",
     );
-    expect(member.role, "member");
-    expect(member.familyId, owner.familyId);
+
+    // Мы всё ещё главный: регистрация клиента вход не подменяет.
+    expect(FamilyServer.isOwner, true);
+
+    final List<FamilyMember> requests = await FamilyServer.accessRequests();
+    final FamilyMember request =
+        requests.where((r) => r.login == clientLogin).single;
+    expect(request.isPending, true);
+
+    // До согласия войти нельзя.
+    await expectLater(
+      FamilyServer.login(
+          serverUrl: serverUrl, login: clientLogin, password: "parol12345"),
+      throwsA(isA<FamilyServerException>()),
+    );
+
+    await FamilyServer.approveAccess(request.id);
+    expect((await FamilyServer.accessRequests()).isEmpty, true);
+
+    // Главный спрашивает по операции, клиент получает непрочитанное.
+    const String transactionPk = "tx-test";
+    await FamilyServer.addComment(transactionPk, "Что это за расход?");
+
+    // Теперь клиент входит.
+    final FamilySession client = await FamilyServer.login(
+        serverUrl: serverUrl, login: clientLogin, password: "parol12345");
+    expect(client.role, "member");
+    expect(client.familyId, owner.familyId);
     expect(FamilyServer.isOwner, false);
 
-    // Участник видит файл владельца — значит синхронизация общая.
+    // Клиент видит файл главного — синхронизация общая.
     expect(await FamilyServer.downloadFile("sync-owner-$stamp.sqlite"), payload);
 
-    final List<FamilyMember> members = await FamilyServer.members();
-    expect(members.length, 2);
-    expect(members.where((m) => m.isOwner).single.name, "Папа");
+    // Вопрос главного пришёл клиенту непрочитанным.
+    final List<TransactionComment> unread = await FamilyServer.unreadComments();
+    expect(unread.any((c) => c.body == "Что это за расход?"), true);
 
-    // Управлять участниками может только владелец.
+    // Клиент отвечает, и обсуждение видно целиком.
+    await FamilyServer.addComment(transactionPk, "Лекарства");
+    final List<TransactionComment> thread =
+        await FamilyServer.comments(transactionPk);
+    expect(thread.length, 2);
+    expect(thread.last.body, "Лекарства");
+
+    // Открыл обсуждение — непрочитанное погасло.
+    await FamilyServer.markCommentsRead(transactionPk);
+    expect((await FamilyServer.unreadComments()).isEmpty, true);
+
+    // Запросы на доступ — только для главного.
     await expectLater(
-      FamilyServer.setMemberActive(members.first.id, false),
+      FamilyServer.accessRequests(),
       throwsA(isA<FamilyServerException>()),
     );
 

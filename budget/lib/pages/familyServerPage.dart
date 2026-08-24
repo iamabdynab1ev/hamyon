@@ -165,6 +165,8 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
     final List<Transaction> existing =
         await database.getAllNewTransactions(DateTime(2000));
     if (existing.isEmpty) return true;
+    // Экран мог закрыться, пока читалась база: показывать окно уже некуда.
+    if (!mounted) return null;
 
     return await openPopup<bool>(
       context,

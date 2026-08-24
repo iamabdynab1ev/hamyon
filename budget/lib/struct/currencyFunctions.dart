@@ -2,6 +2,7 @@ import 'package:hamyon/struct/settings.dart';
 import 'dart:convert';
 import 'package:hamyon/database/tables.dart';
 import 'package:flutter/services.dart';
+import 'package:hamyon/struct/familyServer.dart';
 import 'package:http/http.dart' as http;
 
 Map<String, dynamic> currenciesJSON = {};
@@ -51,21 +52,34 @@ Future<bool> getExchangeRates() async {
   return true;
 }
 
-// Курсы Национального банка Таджикистана. Ответ приходит XML, где для каждой
-// валюты указано, сколько сомони стоит Nominal её единиц. Приложение хранит
-// курсы в виде «1 доллар = столько-то единиц валюты», поэтому пересчитываем.
-Future<Map<String, double>> getNationalBankExchangeRates() async {
+// Забирает XML с курсами. Через свой сервер, если вход выполнен: сайт банка не
+// отдаёт заголовок доступа, и в браузере прямой запрос к нему блокируется. На
+// телефоне ограничения нет, поэтому без входа идём напрямую.
+Future<List<int>> fetchNationalBankRates() async {
+  if (FamilyServer.isSignedIn) {
+    return await FamilyServer.nationalBankRates();
+  }
+
   final String today = DateTime.now().toIso8601String().split("T").first;
   final Uri url = Uri.parse(
       "https://nbt.tj/ru/kurs/export_xml.php?export=xmlout&date=" + today);
 
   final http.Response response =
       await http.get(url).timeout(const Duration(seconds: 20));
-  if (response.statusCode != 200) return {};
+  if (response.statusCode != 200) return [];
+  return response.bodyBytes;
+}
+
+// Курсы Национального банка Таджикистана. Ответ приходит XML, где для каждой
+// валюты указано, сколько сомони стоит Nominal её единиц. Приложение хранит
+// курсы в виде «1 доллар = столько-то единиц валюты», поэтому пересчитываем.
+Future<Map<String, double>> getNationalBankExchangeRates() async {
+  final List<int> bytes = await fetchNationalBankRates();
+  if (bytes.isEmpty) return {};
 
   // Файл объявляет кодировку windows-1251, но на деле отдаётся в UTF-8,
   // поэтому читаем байты сами, не доверяя заголовку.
-  final String body = utf8.decode(response.bodyBytes, allowMalformed: true);
+  final String body = utf8.decode(bytes, allowMalformed: true);
 
   final RegExp entry = RegExp(
     r"<CharCode>\s*([A-Za-z]{3})\s*</CharCode>\s*"

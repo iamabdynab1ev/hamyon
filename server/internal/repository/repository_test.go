@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"hamyon/internal/bootstrap"
@@ -26,6 +27,13 @@ func newTestRepo(t *testing.T) *Repository {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL is not set, skipping the database tests")
+	}
+
+	// Проверки очищают таблицы целиком, поэтому в имени базы обязано быть
+	// "test". Без этого достаточно один раз оставить в переменной рабочий адрес,
+	// чтобы стереть настоящие данные семьи.
+	if !strings.Contains(url, "test") {
+		t.Fatalf("TEST_DATABASE_URL must point at a database with \"test\" in its name, got %q", url)
 	}
 
 	ctx := context.Background()

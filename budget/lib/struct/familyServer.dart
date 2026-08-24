@@ -237,6 +237,15 @@ class FamilyServer {
     return baseUrl + path;
   }
 
+  // Курсы Нацбанка приходят через свой сервер: сайт банка не отдаёт заголовок
+  // доступа, и в браузере прямой запрос к нему блокируется.
+  static Future<List<int>> nationalBankRates() async {
+    final http.Response response = await _send(
+        "GET", "exchange-rates/national-bank",
+        expectJson: false);
+    return response.bodyBytes;
+  }
+
   static Future<void> deleteFile(String name) async {
     await _request("DELETE", "sync/files/${Uri.encodeComponent(name)}");
   }

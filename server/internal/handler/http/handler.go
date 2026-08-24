@@ -30,6 +30,8 @@ type Handler struct {
 	signInLimiter   *limiter
 	accountLimiter  *limiter
 	registerLimiter *limiter
+
+	rates *ratesCache
 }
 
 func New(cfg config.Config, repo *repository.Repository, store *storage.Store, log *slog.Logger) *Handler {
@@ -41,6 +43,7 @@ func New(cfg config.Config, repo *repository.Repository, store *storage.Store, l
 		signInLimiter:   newLimiter(20, 5*time.Minute),
 		accountLimiter:  newLimiter(20, 15*time.Minute),
 		registerLimiter: newLimiter(5, time.Hour),
+		rates:           &ratesCache{},
 	}
 }
 
@@ -77,6 +80,8 @@ func (h *Handler) Routes() http.Handler {
 			private.Post("/family/members/{userID}/active", h.setMemberActive)
 
 			private.Post("/attachments", h.uploadAttachment)
+
+			private.Get("/exchange-rates/national-bank", h.nationalBankRates)
 
 			private.Get("/sync/files", h.listSyncFiles)
 			private.Put("/sync/files/{name}", h.uploadSyncFile)

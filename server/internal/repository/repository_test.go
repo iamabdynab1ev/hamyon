@@ -73,7 +73,7 @@ func TestCreateFamilyWithOwner(t *testing.T) {
 	if owner.Role != domain.RoleOwner {
 		t.Fatalf("the first member got role %q, want owner", owner.Role)
 	}
-	if !owner.IsActive {
+	if !owner.IsActive() {
 		t.Fatal("the owner was created switched off")
 	}
 
@@ -121,6 +121,10 @@ func TestJoinFamily(t *testing.T) {
 	if member.Role != domain.RoleMember {
 		t.Fatalf("the joining person got role %q, want member", member.Role)
 	}
+	// Пришедший по коду сначала ждёт согласия главного.
+	if member.Status != domain.StatusPending {
+		t.Fatalf("status = %q, want pending", member.Status)
+	}
 	if member.FamilyID != owner.FamilyID {
 		t.Fatal("the joining person landed in a different family")
 	}
@@ -150,7 +154,7 @@ func TestSetMemberActiveCannotTouchTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("user by id: %v", err)
 	}
-	if switched.IsActive {
+	if switched.IsActive() {
 		t.Fatal("the member stayed active")
 	}
 

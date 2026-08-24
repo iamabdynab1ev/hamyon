@@ -69,3 +69,53 @@ func (h *Handler) setMemberActive(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"isActive": req.IsActive})
 }
+
+// pendingMembers — те, кто зарегистрировался по коду главного и ждёт согласия.
+// Это и есть уведомление: главный видит их у себя списком.
+func (h *Handler) pendingMembers(w http.ResponseWriter, r *http.Request) {
+	identity, _ := auth.IdentityFrom(r.Context())
+	if !identity.IsOwner() {
+		writeError(w, http.StatusForbidden, "only the owner can see access requests")
+		return
+	}
+
+	members, err := h.repo.PendingMembers(r.Context(), identity.FamilyID)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"requests": members,
+		"count":    len(members),
+	})
+}
+
+// approveMember открывает доступ. Деньги даёт главный, поэтому и решает он.
+func (h *Handler) approveMember(w http.ResponseWriter, r *http.Request) {
+	identity, _ := auth.IdentityFrom(r.Context())
+	if !identity.IsOwner() {
+		writeError(w, http.StatusForbidden, "only the owner can approve access")
+		return
+	}
+
+	user, err := h.repo.ApproveMember(r.Context(), identity.FamilyID, chi.URLParam(r, "userID"))
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, user)
+}
+
+func (h *Handler) rejectMember(w http.ResponseWriter, r *http.Request) {
+	identity, _ := auth.IdentityFrom(r.Context())
+	if !identity.IsOwner() {
+		writeError(w, http.StatusForbidden, "only the owner can refuse access")
+		return
+	}
+
+	if err := h.repo.RejectMember(r.Context(), identity.FamilyID, chi.URLParam(r, "userID")); err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

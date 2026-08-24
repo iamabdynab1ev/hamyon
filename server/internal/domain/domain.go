@@ -12,6 +12,16 @@ const (
 	RoleMember Role = "member"
 )
 
+// Status — состояние участника. Зарегистрировавшийся по коду сначала ждёт, пока
+// главный подтвердит: деньги даёт он, и кто попадёт в его отчёт, решает он.
+type Status string
+
+const (
+	StatusPending  Status = "pending"
+	StatusActive   Status = "active"
+	StatusDisabled Status = "disabled"
+)
+
 type Family struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
@@ -25,7 +35,7 @@ type User struct {
 	Login     string    `json:"login"`
 	Name      string    `json:"name"`
 	Role      Role      `json:"role"`
-	IsActive  bool      `json:"isActive"`
+	Status    Status    `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
@@ -41,6 +51,9 @@ type SyncFile struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// IsActive — можно ли этому человеку работать прямо сейчас.
+func (u User) IsActive() bool { return u.Status == StatusActive }
+
 var (
 	ErrNotFound       = errors.New("not found")
 	ErrLoginTaken     = errors.New("login already taken")
@@ -52,6 +65,8 @@ var (
 	// ErrHasOwnMembers — к нему самому уже кто-то присоединился, и уходя он
 	// оставил бы этих людей без главного.
 	ErrHasOwnMembers = errors.New("cannot join while others follow you")
+	// ErrPendingApproval — доступ ещё не подтверждён главным.
+	ErrPendingApproval = errors.New("waiting for approval")
 )
 
 // Attachment — файл, прикреплённый к операции. PublicKey попадает в ссылку,

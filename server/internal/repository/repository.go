@@ -38,7 +38,7 @@ func (r *Repository) CreateFamilyWithOwner(ctx context.Context, familyName, join
 		return domain.User{}, fmt.Errorf("repository create family: %w", err)
 	}
 
-	user, err := insertUser(ctx, tx, familyID, login, name, passwordHash, domain.RoleOwner)
+	user, err := insertUser(ctx, tx, familyID, login, name, passwordHash, domain.RoleOwner, domain.StatusActive)
 	if err != nil {
 		return domain.User{}, err
 	}
@@ -101,11 +101,11 @@ func (r *Repository) LinkToFamily(ctx context.Context, userID, joinCode string) 
 
 	var user domain.User
 	if err := tx.QueryRow(ctx,
-		`UPDATE users SET family_id = $1, role = 'member' WHERE id = $2
-		 RETURNING id, family_id, login, name, role, is_active, created_at`,
+		`UPDATE users SET family_id = $1, role = 'member', status = 'pending' WHERE id = $2
+		 RETURNING id, family_id, login, name, role, status, created_at`,
 		targetFamilyID, userID,
 	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name,
-		&user.Role, &user.IsActive, &user.CreatedAt); err != nil {
+		&user.Role, &user.Status, &user.CreatedAt); err != nil {
 		return domain.User{}, fmt.Errorf("repository link move user: %w", err)
 	}
 
@@ -133,21 +133,21 @@ func (r *Repository) JoinFamily(ctx context.Context, joinCode, login, name, pass
 	if err != nil {
 		return domain.User{}, fmt.Errorf("repository join family lookup: %w", err)
 	}
-	return insertUser(ctx, r.pool, familyID, login, name, passwordHash, domain.RoleMember)
+	return insertUser(ctx, r.pool, familyID, login, name, passwordHash, domain.RoleMember, domain.StatusPending)
 }
 
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func insertUser(ctx context.Context, q querier, familyID, login, name, passwordHash string, role domain.Role) (domain.User, error) {
+func insertUser(ctx context.Context, q querier, familyID, login, name, passwordHash string, role domain.Role, status domain.Status) (domain.User, error) {
 	user := domain.User{FamilyID: familyID, Login: login, Name: name, Role: role}
 	err := q.QueryRow(ctx,
-		`INSERT INTO users (family_id, login, name, password_hash, role)
-		 VALUES ($1, $2, $3, $4, $5)
-		 RETURNING id, is_active, created_at`,
-		familyID, login, name, passwordHash, role,
-	).Scan(&user.ID, &user.IsActive, &user.CreatedAt)
+		`INSERT INTO users (family_id, login, name, password_hash, role, status)
+		 VALUES ($1, $2, $3, $4, $5, $6)
+		 RETURNING id, status, created_at`,
+		familyID, login, name, passwordHash, role, status,
+	).Scan(&user.ID, &user.Status, &user.CreatedAt)
 
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
@@ -163,11 +163,11 @@ func (r *Repository) UserByLogin(ctx context.Context, login string) (domain.User
 	var user domain.User
 	var passwordHash string
 	err := r.pool.QueryRow(ctx,
-		`SELECT id, family_id, login, name, password_hash, role, is_active, created_at
+		`SELECT id, family_id, login, name, password_hash, role, status, created_at
 		   FROM users WHERE login = $1`,
 		login,
 	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name, &passwordHash,
-		&user.Role, &user.IsActive, &user.CreatedAt)
+		&user.Role, &user.Status, &user.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, "", domain.ErrNotFound
 	}
@@ -180,10 +180,10 @@ func (r *Repository) UserByLogin(ctx context.Context, login string) (domain.User
 func (r *Repository) UserByID(ctx context.Context, id string) (domain.User, error) {
 	var user domain.User
 	err := r.pool.QueryRow(ctx,
-		`SELECT id, family_id, login, name, role, is_active, created_at
+		`SELECT id, family_id, login, name, role, status, created_at
 		   FROM users WHERE id = $1`,
 		id,
-	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name, &user.Role, &user.IsActive, &user.CreatedAt)
+	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name, &user.Role, &user.Status, &user.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, domain.ErrNotFound
 	}
@@ -209,7 +209,7 @@ func (r *Repository) Family(ctx context.Context, id string) (domain.Family, erro
 
 func (r *Repository) Members(ctx context.Context, familyID string) ([]domain.User, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, family_id, login, name, role, is_active, created_at
+		`SELECT id, family_id, login, name, role, status, created_at
 		   FROM users WHERE family_id = $1 ORDER BY role, created_at`,
 		familyID,
 	)
@@ -222,7 +222,7 @@ func (r *Repository) Members(ctx context.Context, familyID string) ([]domain.Use
 	for rows.Next() {
 		var user domain.User
 		if err := rows.Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name,
-			&user.Role, &user.IsActive, &user.CreatedAt); err != nil {
+			&user.Role, &user.Status, &user.CreatedAt); err != nil {
 			return nil, fmt.Errorf("repository members scan: %w", err)
 		}
 		members = append(members, user)
@@ -231,9 +231,13 @@ func (r *Repository) Members(ctx context.Context, familyID string) ([]domain.Use
 }
 
 func (r *Repository) SetMemberActive(ctx context.Context, familyID, userID string, active bool) error {
+	status := domain.StatusDisabled
+	if active {
+		status = domain.StatusActive
+	}
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE users SET is_active = $1 WHERE id = $2 AND family_id = $3 AND role <> 'owner'`,
-		active, userID, familyID,
+		`UPDATE users SET status = $1 WHERE id = $2 AND family_id = $3 AND role <> 'owner'`,
+		status, userID, familyID,
 	)
 	if err != nil {
 		return fmt.Errorf("repository set member active: %w", err)
@@ -388,4 +392,75 @@ func (r *Repository) AttachmentByPublicKey(ctx context.Context, publicKey string
 		return domain.Attachment{}, "", fmt.Errorf("repository attachment by key: %w", err)
 	}
 	return attachment, storageKey, nil
+}
+
+// PendingMembers — те, кто зарегистрировался по коду главного и ждёт согласия.
+func (r *Repository) PendingMembers(ctx context.Context, familyID string) ([]domain.User, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, family_id, login, name, role, status, created_at
+		   FROM users
+		  WHERE family_id = $1 AND status = 'pending'
+		  ORDER BY created_at`,
+		familyID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("repository pending members: %w", err)
+	}
+	defer rows.Close()
+
+	return scanUsers(rows)
+}
+
+// ApproveMember открывает доступ тому, кто ждал согласия.
+func (r *Repository) ApproveMember(ctx context.Context, familyID, userID string) (domain.User, error) {
+	var user domain.User
+	err := r.pool.QueryRow(ctx,
+		`UPDATE users SET status = 'active'
+		  WHERE id = $1 AND family_id = $2 AND status = 'pending'
+		 RETURNING id, family_id, login, name, role, status, created_at`,
+		userID, familyID,
+	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name,
+		&user.Role, &user.Status, &user.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("repository approve member: %w", err)
+	}
+	return user, nil
+}
+
+// RejectMember отказывает в доступе и удаляет запись: человек не успел ничего
+// завести, а логин освободится, если он захочет попробовать снова.
+func (r *Repository) RejectMember(ctx context.Context, familyID, userID string) error {
+	tag, err := r.pool.Exec(ctx,
+		`DELETE FROM users WHERE id = $1 AND family_id = $2 AND status = 'pending'`,
+		userID, familyID,
+	)
+	if err != nil {
+		return fmt.Errorf("repository reject member: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+type userRows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}
+
+func scanUsers(rows userRows) ([]domain.User, error) {
+	users := make([]domain.User, 0, 8)
+	for rows.Next() {
+		var user domain.User
+		if err := rows.Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name,
+			&user.Role, &user.Status, &user.CreatedAt); err != nil {
+			return nil, fmt.Errorf("repository scan user: %w", err)
+		}
+		users = append(users, user)
+	}
+	return users, rows.Err()
 }

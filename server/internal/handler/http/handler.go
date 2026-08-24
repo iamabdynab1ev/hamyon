@@ -78,6 +78,9 @@ func (h *Handler) Routes() http.Handler {
 			private.Get("/me", h.me)
 			private.Get("/family/members", h.members)
 			private.Post("/family/link", h.linkFamily)
+			private.Get("/family/requests", h.pendingMembers)
+			private.Post("/family/requests/{userID}/approve", h.approveMember)
+			private.Post("/family/requests/{userID}/reject", h.rejectMember)
 			private.Post("/family/members/{userID}/active", h.setMemberActive)
 
 			private.Post("/attachments", h.uploadAttachment)
@@ -152,7 +155,7 @@ func (h *Handler) authenticate(next http.Handler) http.Handler {
 		}
 
 		user, err := h.repo.UserByID(r.Context(), identity.UserID)
-		if err != nil || !user.IsActive {
+		if err != nil || !user.IsActive() {
 			writeError(w, http.StatusUnauthorized, "account is not active")
 			return
 		}

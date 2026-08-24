@@ -106,7 +106,12 @@ func (h *Handler) joinFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.respondWithSession(w, user, "")
+	// Токен не выдаём: пока главный не подтвердил, работать нечем. Приложение
+	// показывает экран ожидания и само входит, как только доступ откроют.
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"status": string(user.Status),
+		"user":   user,
+	})
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +139,13 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid login or password")
 		return
 	}
-	if !user.IsActive {
+	// Пришедший по коду ещё ждёт согласия главного — это не отказ, а «пока
+	// рано», и приложение показывает экран ожидания вместо ошибки.
+	if user.Status == domain.StatusPending {
+		writeError(w, http.StatusForbidden, "waiting for approval")
+		return
+	}
+	if !user.IsActive() {
 		writeError(w, http.StatusForbidden, "account is disabled")
 		return
 	}

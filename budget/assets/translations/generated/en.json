@@ -1229,5 +1229,6 @@
   "role-boss": "owner",
   "role-client": "client",
   "sign-in-or-register": "Sign in or register",
-  "not-signed-in": "You are not signed in"
+  "not-signed-in": "You are not signed in",
+  "other-server": "Another server"
 }

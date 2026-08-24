@@ -1229,5 +1229,6 @@
   "role-boss": "asosiy",
   "role-client": "mijoz",
   "sign-in-or-register": "Kirish yoki roʻyxatdan oʻtish",
-  "not-signed-in": "Siz kirmagansiz"
+  "not-signed-in": "Siz kirmagansiz",
+  "other-server": "Boshqa server"
 }

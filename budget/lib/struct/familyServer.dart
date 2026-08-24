@@ -152,6 +152,13 @@ class FamilySyncFile {
 
 class FamilyServer {
   static const String ownerRole = "owner";
+
+  // Адрес сервера, вшитый в сборку. Человеку знать его незачем: он вводит имя
+  // и пароль, а не адрес. Задаётся при сборке:
+  //   flutter build web --dart-define=SERVER_URL=https://hamyon.example.tj
+  // Пока не задан, поле адреса показывается — иначе подключаться было бы некуда.
+  static const String defaultServerUrl =
+      String.fromEnvironment("SERVER_URL", defaultValue: "");
   static const Duration _timeout = Duration(seconds: 30);
 
   // Сюда приложение подставляет показ сообщения о том, что вход сброшен.

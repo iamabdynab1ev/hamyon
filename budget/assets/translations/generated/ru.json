@@ -1229,5 +1229,6 @@
   "role-boss": "главный",
   "role-client": "клиент",
   "sign-in-or-register": "Войти или зарегистрироваться",
-  "not-signed-in": "Вы не вошли"
+  "not-signed-in": "Вы не вошли",
+  "other-server": "Другой сервер"
 }

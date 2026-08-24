@@ -66,6 +66,9 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
   Timer? approvalTimer;
 
   String serverUrl = "";
+  // Поле адреса показываем, только когда в сборку он не вшит: иначе человеку
+  // пришлось бы вводить то, чего он не знает.
+  bool showServerField = false;
   String login = "";
   String password = "";
   String name = "";
@@ -74,7 +77,10 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
   @override
   void initState() {
     super.initState();
-    serverUrl = FamilyServer.baseUrl;
+    serverUrl = FamilyServer.baseUrl.isNotEmpty
+        ? FamilyServer.baseUrl
+        : FamilyServer.defaultServerUrl;
+    showServerField = serverUrl.isEmpty;
     checkGoogleAvailable();
   }
 
@@ -213,16 +219,26 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
                 setState(() => mode = selection.first),
           ),
           const SizedBox(height: 15),
-          TextInput(
-            labelText: "server-address".tr(),
-            initialValue: serverUrl,
-            onChanged: (value) {
-              serverUrl = value;
-              checkGoogleAvailable();
-            },
-            icon: Icons.dns_outlined,
-          ),
-          const SizedBox(height: 10),
+          if (showServerField) ...[
+            TextInput(
+              labelText: "server-address".tr(),
+              initialValue: serverUrl,
+              onChanged: (value) {
+                serverUrl = value;
+                checkGoogleAvailable();
+              },
+              icon: Icons.dns_outlined,
+            ),
+            const SizedBox(height: 10),
+          ] else
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                icon: const Icon(Icons.dns_outlined, size: 18),
+                label: Text("other-server".tr()),
+                onPressed: () => setState(() => showServerField = true),
+              ),
+            ),
           if (isRegistering) ...[
             TextInput(
               labelText: "full-name".tr(),

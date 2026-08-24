@@ -1229,5 +1229,6 @@
   "role-boss": "асосӣ",
   "role-client": "муштарӣ",
   "sign-in-or-register": "Ворид шудан ё ба қайд гирифтан",
-  "not-signed-in": "Шумо ворид нашудаед"
+  "not-signed-in": "Шумо ворид нашудаед",
+  "other-server": "Сервери дигар"
 }

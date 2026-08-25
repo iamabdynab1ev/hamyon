@@ -39,6 +39,27 @@ services:
       timeout: 5s
       retries: 3
 
+  # Просмотр базы через браузер. Запускается отдельно, только когда нужен:
+  #   docker compose --profile tools up -d pgadmin
+  # В рабочей установке его поднимать не надо — это лишняя дверь наружу.
+  pgadmin:
+    image: dpage/pgadmin4:8
+    profiles: ["tools"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@example.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD in .env}
+      # Без этого pgAdmin спрашивает свой пароль при каждом открытии.
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    restart: unless-stopped
+
 volumes:
   db-data:
   sync-files:
+  pgadmin-data:

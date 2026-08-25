@@ -17,6 +17,7 @@ import 'package:hamyon/struct/spendingSummaryHelper.dart';
 import 'package:hamyon/widgets/animatedExpanded.dart';
 import 'package:hamyon/widgets/budgetHistoryLineGraph.dart';
 import 'package:hamyon/widgets/businessAccountCode.dart';
+import 'package:hamyon/widgets/businessSummary.dart';
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/countNumber.dart';
 import 'package:hamyon/widgets/dropdownSelect.dart';
@@ -1426,6 +1427,14 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                                   child: totalNetContainer,
                                 ),
                               ),
+                            ),
+                          // Отчёт по делу: выданное руководителем держим
+                          // отдельно от выручки — это не заработок дела, а
+                          // оборотные деньги. Сложи их вместе, и отчёт покажет
+                          // доход там, где его не было.
+                          if (widget.wallet != null)
+                            SliverToBoxAdapter(
+                              child: BusinessSummary(wallet: widget.wallet!),
                             ),
                           // Код приглашения на это дело — здесь, а не только на
                           // странице правки счёта. Зайти в счёт и увидеть его

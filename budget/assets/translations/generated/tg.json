@@ -1279,5 +1279,7 @@
   "records-after-sign-out-description": "Пас аз баромадан сабтҳои оила дар ин дастгоҳ мемонанд. Онҳоро барои худ нигоҳ доред ё нест кунед.",
   "keep-records-here": "Барои худ нигоҳ доштан",
   "access-requests-waiting": "Розигии шуморо интизоранд",
-  "access-requests-waiting-description": "Касе бо рамзи шумо сабти ном шуд. То шумо тасдиқ накунед, ӯ кор карда наметавонад."
+  "access-requests-waiting-description": "Касе бо рамзи шумо сабти ном шуд. То шумо тасдиқ накунед, ӯ кор карда наметавонад.",
+  "return-money-to-owner": "Ба роҳбар супоридан",
+  "sub-account-of": "Дар дохили ҳисоб"
 }

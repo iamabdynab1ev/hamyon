@@ -1279,5 +1279,7 @@
   "records-after-sign-out-description": "The family's records stay on this device after you sign out. Keep them for yourself, or erase them.",
   "keep-records-here": "Keep them here",
   "access-requests-waiting": "Waiting for your approval",
-  "access-requests-waiting-description": "Someone registered with your code. Until you approve, they cannot work."
+  "access-requests-waiting-description": "Someone registered with your code. Until you approve, they cannot work.",
+  "return-money-to-owner": "Hand money to the owner",
+  "sub-account-of": "Inside"
 }

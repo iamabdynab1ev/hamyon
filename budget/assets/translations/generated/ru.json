@@ -1279,5 +1279,7 @@
   "records-after-sign-out-description": "Записи семьи останутся на этом устройстве после выхода. Оставить их себе или стереть.",
   "keep-records-here": "Оставить себе",
   "access-requests-waiting": "Ждут вашего согласия",
-  "access-requests-waiting-description": "Кто-то зарегистрировался по вашему коду. Пока вы не подтвердите, работать он не сможет."
+  "access-requests-waiting-description": "Кто-то зарегистрировался по вашему коду. Пока вы не подтвердите, работать он не сможет.",
+  "return-money-to-owner": "Сдать руководителю",
+  "sub-account-of": "Внутри счёта"
 }

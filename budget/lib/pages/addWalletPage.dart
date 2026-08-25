@@ -444,6 +444,30 @@ class _AddWalletPageState extends State<AddWalletPage> {
               //
               // initialIsNegative разворачивает направление: деньги идут НА этот
               // счёт, а откуда — руководитель выберет сам.
+              // Обратное действие для работника: он сдаёт руководителю
+              // выручку. Внутри это тот же перевод, что и выдача, только в
+              // другую сторону — и в отчёте это отдельная строка, а не расход
+              // дела: деньги не потрачены, а отданы хозяину.
+              if (widget.wallet != null &&
+                  FamilyServer.isBoundToAccount &&
+                  accountPkOf(widget.wallet!) == FamilyServer.currentAccountId)
+                DropdownItemMenu(
+                  id: "return-money-to-owner",
+                  label: "return-money-to-owner".tr(),
+                  icon: appStateSettings["outlinedIcons"]
+                      ? Icons.arrow_upward_outlined
+                      : Icons.arrow_upward_rounded,
+                  action: () {
+                    openBottomSheet(
+                      context,
+                      fullSnap: true,
+                      TransferBalancePopup(
+                        wallet: widget.wallet!,
+                        allowEditWallet: true,
+                      ),
+                    );
+                  },
+                ),
               if (widget.wallet != null &&
                   FamilyServer.isSignedIn &&
                   FamilyServer.isOwner &&
@@ -535,6 +559,13 @@ class _AddWalletPageState extends State<AddWalletPage> {
           ),
           // Код приглашения на это дело. Показывается только руководителю и
           // только у главного счёта: у подсчетов своего кода нет.
+          // Подсчёт внутри дела ничем не отличался от главного счёта: ни
+          // пометки, ни отступа. Человек не понимал, почему у одного счёта
+          // есть код приглашения, а у другого нет.
+          if (widget.wallet != null && !isMainAccount(widget.wallet!))
+            SliverToBoxAdapter(
+              child: SubAccountNote(wallet: widget.wallet!),
+            ),
           if (widget.wallet != null)
             SliverToBoxAdapter(
               child: BusinessAccountCode(wallet: widget.wallet!),

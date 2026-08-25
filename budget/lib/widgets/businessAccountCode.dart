@@ -1,6 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/functions.dart';
 import 'package:hamyon/struct/businessAccounts.dart';
@@ -171,4 +172,33 @@ Future<void> showBusinessAccountCode(BuildContext context, String code) async {
     onCancelLabel: "ok".tr(),
     onCancel: () => popRoute(context),
   );
+}
+
+// Пометка о том, что этот счёт живёт внутри дела.
+//
+// Без неё подсчёт на экране ничем не отличался от главного счёта, и человек не
+// понимал, почему у одного есть код приглашения, а у другого нет. Показываем
+// имя дела, внутри которого он заведён.
+class SubAccountNote extends StatelessWidget {
+  const SubAccountNote({required this.wallet, super.key});
+
+  final TransactionWallet wallet;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isMainAccount(wallet)) return const SizedBox.shrink();
+
+    final AllWallets allWallets = Provider.of<AllWallets>(context);
+    final String mainName =
+        allWallets.indexedByPk[accountPkOf(wallet)]?.name ?? "";
+    if (mainName.isEmpty) return const SizedBox.shrink();
+
+    return SettingsContainer(
+      title: "sub-account".tr(),
+      description: "sub-account-of".tr() + " " + mainName,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.subdirectory_arrow_right_outlined
+          : Icons.subdirectory_arrow_right_rounded,
+    );
+  }
 }

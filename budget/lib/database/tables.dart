@@ -4167,6 +4167,17 @@ class FinanceDatabase extends _$FinanceDatabase {
         .get();
   }
 
+  // Все записи дела целиком: главного счёта и подсчетов внутри него. Отчёт по
+  // делу складывается из них всех, иначе выданное в кассу выглядело бы
+  // отдельным бизнесом.
+  Stream<List<Transaction>> watchTransactionsOfWallets(List<String> walletPks) {
+    if (walletPks.isEmpty) return Stream<List<Transaction>>.value([]);
+    return (select(transactions)
+          ..where((tbl) => tbl.walletFk.isIn(walletPks) & tbl.paid.equals(true))
+          ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
+        .watch();
+  }
+
   Future<List<Transaction>> getAllTransactionsFromWallet(String walletPk) {
     return (select(transactions)
           ..where((tbl) {

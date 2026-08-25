@@ -1279,5 +1279,7 @@
   "records-after-sign-out-description": "Chiqqaningizdan keyin oila yozuvlari shu qurilmada qoladi. O‘zingizga qoldiring yoki o‘chiring.",
   "keep-records-here": "O‘zimga qoldirish",
   "access-requests-waiting": "Sizning roziligingizni kutmoqda",
-  "access-requests-waiting-description": "Kimdir sizning kodingiz bilan ro‘yxatdan o‘tdi. Siz tasdiqlamaguningizcha u ishlay olmaydi."
+  "access-requests-waiting-description": "Kimdir sizning kodingiz bilan ro‘yxatdan o‘tdi. Siz tasdiqlamaguningizcha u ishlay olmaydi.",
+  "return-money-to-owner": "Rahbarga topshirish",
+  "sub-account-of": "Hisob ichida"
 }

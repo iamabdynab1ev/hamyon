@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"hamyon/internal/auth"
 )
 
 func TestLimiterStopsAtTheBurst(t *testing.T) {
@@ -147,5 +149,58 @@ func TestClientIPUsesHeadersBehindAProxy(t *testing.T) {
 				t.Fatalf("clientIP = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestLimitByUserCountsPerPerson(t *testing.T) {
+	handler := newTestHandler(t)
+	limit := newLimiter(2, time.Minute)
+
+	protected := handler.limitByUser(limit)(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+	call := func(userID string) int {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/sync/files", nil)
+		request.RemoteAddr = "203.0.113.7:5555"
+		request = request.WithContext(
+			auth.WithIdentity(request.Context(), auth.Identity{UserID: userID}))
+		recorder := httptest.NewRecorder()
+		protected.ServeHTTP(recorder, request)
+		return recorder.Code
+	}
+
+	if call("papa") != http.StatusOK || call("papa") != http.StatusOK {
+		t.Fatal("requests inside the limit were refused")
+	}
+	if code := call("papa"); code != http.StatusTooManyRequests {
+		t.Fatalf("the third request returned %d, want 429", code)
+	}
+
+	// Считаем по человеку: один исчерпал свой потолок, другой работает дальше,
+	// даже если сидит за тем же адресом.
+	if code := call("mama"); code != http.StatusOK {
+		t.Fatalf("another person was refused because of someone else: %d", code)
+	}
+}
+
+func TestLimitByUserPassesWhenIdentityIsMissing(t *testing.T) {
+	handler := newTestHandler(t)
+	limit := newLimiter(1, time.Minute)
+
+	reached := false
+	protected := handler.limitByUser(limit)(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached = true
+		}))
+
+	// Без личности считать не по чему. Молча отклонять такие запросы нельзя:
+	// это означало бы, что обработчик поставили не туда, и искать причину
+	// пришлось бы долго.
+	request := httptest.NewRequest(http.MethodGet, "/health", nil)
+	protected.ServeHTTP(httptest.NewRecorder(), request)
+	if !reached {
+		t.Fatal("a request without an identity was dropped")
 	}
 }

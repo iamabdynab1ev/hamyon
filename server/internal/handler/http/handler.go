@@ -31,6 +31,13 @@ type Handler struct {
 	accountLimiter  *limiter
 	registerLimiter *limiter
 
+	// Вошедшему тоже нужен потолок: токен есть, а значит доступны запросы,
+	// которые пишут в базу и на диск. Считаем по человеку, а не по адресу —
+	// с одного адреса могут работать несколько.
+	userLimiter *limiter
+	// Выкладка файлов дороже всего остального: каждая пишет на диск.
+	uploadLimiter *limiter
+
 	rates  *ratesCaches
 	google *auth.GoogleVerifier
 }
@@ -44,8 +51,12 @@ func New(cfg config.Config, repo *repository.Repository, store *storage.Store, l
 		signInLimiter:   newLimiter(20, 5*time.Minute),
 		accountLimiter:  newLimiter(20, 15*time.Minute),
 		registerLimiter: newLimiter(5, time.Hour),
-		rates:           &ratesCaches{},
-		google:          auth.NewGoogleVerifier(cfg.GoogleClientIDs),
+		// Обмен изменениями делает несколько запросов за раз и повторяется
+		// часто, поэтому потолок высокий: он ловит поток, а не работу.
+		userLimiter:   newLimiter(300, time.Minute),
+		uploadLimiter: newLimiter(60, time.Minute),
+		rates:         &ratesCaches{},
+		google:        auth.NewGoogleVerifier(cfg.GoogleClientIDs),
 	}
 }
 
@@ -86,6 +97,7 @@ func (h *Handler) Routes() http.Handler {
 
 		api.Group(func(private chi.Router) {
 			private.Use(h.authenticate)
+			private.Use(h.limitByUser(h.userLimiter))
 
 			private.Get("/me", h.me)
 			private.Get("/family/members", h.members)
@@ -94,8 +106,10 @@ func (h *Handler) Routes() http.Handler {
 			private.Post("/family/requests/{userID}/approve", h.approveMember)
 			private.Post("/family/requests/{userID}/reject", h.rejectMember)
 			private.Post("/family/members/{userID}/active", h.setMemberActive)
+			private.Delete("/family/members/{userID}", h.removeMember)
 
-			private.Post("/attachments", h.uploadAttachment)
+			private.With(h.limitByUser(h.uploadLimiter)).
+				Post("/attachments", h.uploadAttachment)
 			private.Get("/attachments", h.attachments)
 			private.Delete("/attachments/{key}", h.deleteAttachment)
 
@@ -106,12 +120,15 @@ func (h *Handler) Routes() http.Handler {
 			private.Get("/exchange-rates/world", h.worldRates)
 
 			private.Get("/comments/unread", h.unreadComments)
+			private.Put("/comments/{commentID}", h.editComment)
+			private.Delete("/comments/{commentID}", h.deleteComment)
 			private.Get("/transactions/{transactionPk}/comments", h.comments)
 			private.Post("/transactions/{transactionPk}/comments", h.addComment)
 			private.Post("/transactions/{transactionPk}/comments/read", h.markCommentsRead)
 
 			private.Get("/sync/files", h.listSyncFiles)
-			private.Put("/sync/files/{name}", h.uploadSyncFile)
+			private.With(h.limitByUser(h.uploadLimiter)).
+				Put("/sync/files/{name}", h.uploadSyncFile)
 			private.Get("/sync/files/{name}", h.downloadSyncFile)
 			private.Delete("/sync/files/{name}", h.deleteSyncFile)
 		})

@@ -542,3 +542,21 @@ func (r *Repository) Attachments(ctx context.Context, familyID string) ([]domain
 	}
 	return list, rows.Err()
 }
+
+// RemoveMember убирает клиента насовсем: вместе с ним уходят его файлы
+// синхронизации, вложения и сообщения. Отключение доступа только закрывает
+// вход, а здесь человек исчезает из семьи целиком.
+//
+// Главного удалить нельзя: семья осталась бы без того, кто ею управляет.
+func (r *Repository) RemoveMember(ctx context.Context, familyID, userID string) error {
+	tag, err := r.pool.Exec(ctx,
+		`DELETE FROM users WHERE id = $1 AND family_id = $2 AND role <> 'owner'`,
+		userID, familyID)
+	if err != nil {
+		return fmt.Errorf("repository remove member: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}

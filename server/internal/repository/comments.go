@@ -115,3 +115,34 @@ func scanComments(rows commentRows) ([]domain.Comment, error) {
 	}
 	return comments, rows.Err()
 }
+
+// EditComment правит своё сообщение. Чужое править нельзя: иначе можно было бы
+// переписать чужой ответ и предъявить его как сказанное.
+func (r *Repository) EditComment(ctx context.Context, familyID, userID, commentID, body string) error {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE transaction_comments SET body = $4
+		  WHERE id = $1 AND family_id = $2 AND author_id = $3`,
+		commentID, familyID, userID, body)
+	if err != nil {
+		return fmt.Errorf("repository edit comment: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// DeleteComment убирает своё сообщение.
+func (r *Repository) DeleteComment(ctx context.Context, familyID, userID, commentID string) error {
+	tag, err := r.pool.Exec(ctx,
+		`DELETE FROM transaction_comments
+		  WHERE id = $1 AND family_id = $2 AND author_id = $3`,
+		commentID, familyID, userID)
+	if err != nil {
+		return fmt.Errorf("repository delete comment: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}

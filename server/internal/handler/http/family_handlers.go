@@ -119,3 +119,21 @@ func (h *Handler) rejectMember(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// removeMember убирает клиента насовсем. Отключение доступа только закрывает
+// вход, а здесь человек исчезает вместе со своими файлами и сообщениями —
+// поэтому это отдельное действие, а не то же самое нажатие.
+func (h *Handler) removeMember(w http.ResponseWriter, r *http.Request) {
+	identity, _ := auth.IdentityFrom(r.Context())
+	if !identity.IsOwner() {
+		writeError(w, http.StatusForbidden, "only the owner can remove people")
+		return
+	}
+
+	if err := h.repo.RemoveMember(r.Context(), identity.FamilyID,
+		chi.URLParam(r, "userID")); err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

@@ -113,3 +113,46 @@ func safeTransactionPk(w http.ResponseWriter, raw string) (string, bool) {
 	}
 	return key, true
 }
+
+type editCommentRequest struct {
+	Body string `json:"body"`
+}
+
+// editComment правит своё сообщение. Чужое править нельзя: иначе можно было бы
+// переписать чужой ответ и предъявить его как сказанное.
+func (h *Handler) editComment(w http.ResponseWriter, r *http.Request) {
+	identity, _ := auth.IdentityFrom(r.Context())
+
+	var req editCommentRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	body := strings.TrimSpace(req.Body)
+	switch {
+	case body == "":
+		writeError(w, http.StatusBadRequest, "comment is empty")
+		return
+	case len(body) > maxCommentLength:
+		writeError(w, http.StatusBadRequest, "comment is too long")
+		return
+	}
+
+	if err := h.repo.EditComment(r.Context(), identity.FamilyID, identity.UserID,
+		chi.URLParam(r, "commentID"), body); err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) deleteComment(w http.ResponseWriter, r *http.Request) {
+	identity, _ := auth.IdentityFrom(r.Context())
+
+	if err := h.repo.DeleteComment(r.Context(), identity.FamilyID, identity.UserID,
+		chi.URLParam(r, "commentID")); err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

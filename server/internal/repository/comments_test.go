@@ -291,3 +291,50 @@ func TestLeavingDoesNotDestroyTheFamily(t *testing.T) {
 	}
 	_ = other
 }
+
+func TestEditAndDeleteOwnCommentOnly(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	boss := makeFamily(t, repo, "1")
+	client, err := repo.JoinFamily(ctx, "CODE1", "client", "Далер", "hash")
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+
+	mine, err := repo.AddComment(ctx, boss.FamilyID, boss.ID, "tx-1", "было")
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+
+	if err := repo.EditComment(ctx, boss.FamilyID, boss.ID, mine.ID, "стало"); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	thread, err := repo.Comments(ctx, boss.FamilyID, boss.ID, "tx-1")
+	if err != nil {
+		t.Fatalf("comments: %v", err)
+	}
+	if thread[0].Body != "стало" {
+		t.Fatalf("body = %q", thread[0].Body)
+	}
+
+	// Чужое править нельзя: иначе можно было бы переписать чужой ответ и
+	// предъявить его как сказанное.
+	if err := repo.EditComment(ctx, boss.FamilyID, client.ID, mine.ID, "подмена"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("someone else's comment was edited: %v", err)
+	}
+	if err := repo.DeleteComment(ctx, boss.FamilyID, client.ID, mine.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("someone else's comment was deleted: %v", err)
+	}
+
+	if err := repo.DeleteComment(ctx, boss.FamilyID, boss.ID, mine.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	left, err := repo.Comments(ctx, boss.FamilyID, boss.ID, "tx-1")
+	if err != nil {
+		t.Fatalf("comments: %v", err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("%d comments left", len(left))
+	}
+}

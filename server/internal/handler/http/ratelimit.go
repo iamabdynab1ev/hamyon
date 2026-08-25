@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"hamyon/internal/auth"
 )
 
 // limiter считает попытки по ключу «протекающим ведром»: попытка добавляет
@@ -124,4 +126,26 @@ func (h *Handler) clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// limitByUser считает попытки по человеку, а не по адресу: с одного адреса
+// работают несколько, а один человек ходит с нескольких устройств. Ставится
+// после проверки токена, поэтому личность здесь уже известна.
+func (h *Handler) limitByUser(l *limiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			identity, ok := auth.IdentityFrom(r.Context())
+			if !ok {
+				// Без личности считать не по чему — значит этот обработчик
+				// поставили не туда.
+				next.ServeHTTP(w, r)
+				return
+			}
+			if !l.allow(identity.UserID) {
+				h.tooManyRequests(w, l)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

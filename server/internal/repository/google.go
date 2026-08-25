@@ -84,9 +84,23 @@ func (r *Repository) CreateFamilyWithGoogleOwner(ctx context.Context, familyName
 
 // JoinFamilyWithGoogle заводит пришедшего по коду. Работать он сможет, только
 // когда главный подтвердит — как и при регистрации с паролем.
+// JoinFamilyWithGoogle пускает по коду того, кто входит через Google. Код может
+// быть двух видов, и человек не обязан знать, какой ему дали: код счёта
+// закрепляет за одним делом, общий код семьи пускает ко всему. Ищем сначала
+// среди счетов — так же, как при входе по паролю.
+//
+// Раньше здесь искали только среди семей, и работник, которому дали код дела,
+// получал «семья не найдена» при верном коде.
 func (r *Repository) JoinFamilyWithGoogle(ctx context.Context, joinCode, login, name, googleSub, email string) (domain.User, error) {
-	var familyID string
-	err := r.pool.QueryRow(ctx, `SELECT id FROM families WHERE join_code = $1`, joinCode).Scan(&familyID)
+	var familyID, accountID string
+	err := r.pool.QueryRow(ctx,
+		`SELECT family_id, id FROM accounts WHERE join_code = $1`, joinCode,
+	).Scan(&familyID, &accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = r.pool.QueryRow(ctx,
+			`SELECT id, '' FROM families WHERE join_code = $1`, joinCode,
+		).Scan(&familyID, &accountID)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, domain.ErrNotFound
 	}
@@ -94,17 +108,23 @@ func (r *Repository) JoinFamilyWithGoogle(ctx context.Context, joinCode, login, 
 		return domain.User{}, fmt.Errorf("repository google join lookup: %w", err)
 	}
 
-	return insertGoogleUser(ctx, r.pool, familyID, login, name, googleSub, email,
-		domain.RoleMember, domain.StatusPending)
+	return insertGoogleUserInAccount(ctx, r.pool, familyID, login, name, googleSub, email,
+		domain.RoleMember, domain.StatusPending, accountID)
 }
 
 func insertGoogleUser(ctx context.Context, q querier, familyID, login, name, googleSub, email string, role domain.Role, status domain.Status) (domain.User, error) {
-	user := domain.User{FamilyID: familyID, Login: login, Name: name, Role: role}
+	return insertGoogleUserInAccount(ctx, q, familyID, login, name, googleSub, email, role, status, "")
+}
+
+func insertGoogleUserInAccount(ctx context.Context, q querier, familyID, login, name, googleSub, email string, role domain.Role, status domain.Status, accountID string) (domain.User, error) {
+	user := domain.User{FamilyID: familyID, Login: login, Name: name, Role: role, AccountID: accountID}
 	err := q.QueryRow(ctx,
-		`INSERT INTO users (family_id, login, name, role, status, google_sub, email)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO users (family_id, login, name, role, status, google_sub, email,
+		                    account_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 RETURNING id, status, created_at`,
 		familyID, login, name, role, status, googleSub, nullIfEmpty(email),
+		nullIfEmpty(accountID),
 	).Scan(&user.ID, &user.Status, &user.CreatedAt)
 
 	if isUniqueViolation(err) {

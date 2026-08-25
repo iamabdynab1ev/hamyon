@@ -2,6 +2,7 @@ import 'package:hamyon/colors.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/functions.dart';
 import 'package:hamyon/pages/addWalletPage.dart';
+import 'package:hamyon/struct/businessAccounts.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/animatedExpanded.dart';
@@ -416,6 +417,14 @@ Future<DeletePopupAction?> deleteWalletPopup(
         popRoute(context);
       }
       openLoadingPopupTryCatch(() async {
+        // Дело закрывается и на сервере: там живёт его код приглашения, и
+        // оставь мы счёт там — по коду закрытого бизнеса можно было бы прийти
+        // в семью ещё много месяцев спустя.
+        //
+        // Сначала сервер, потом местная запись: не удались сервер после
+        // местного удаления, счёт исчез бы с глаз, а дверь осталась бы открытой
+        // и закрыть её стало бы нечем — карточки счёта больше нет.
+        await closeAccountOnServer(wallet);
         await database.deleteWallet(wallet.walletPk, wallet.order);
         openSnackbar(
           SnackbarMessage(

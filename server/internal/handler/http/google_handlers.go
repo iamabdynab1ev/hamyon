@@ -117,7 +117,9 @@ func (h *Handler) createGoogleUser(r *http.Request, identity auth.GoogleIdentity
 		name = name[:maxNameLength]
 	}
 
-	if joinCode := strings.ToUpper(strings.TrimSpace(rawJoinCode)); joinCode != "" {
+	// Разбираем код так же, как при входе по паролю: его диктуют вслух и
+	// переписывают с чужого экрана, поэтому пробелы и дефисы внутри неизбежны.
+	if joinCode := auth.NormalizeJoinCode(rawJoinCode); joinCode != "" {
 		return h.repo.JoinFamilyWithGoogle(ctx, joinCode, login, name, identity.Subject, identity.Email)
 	}
 

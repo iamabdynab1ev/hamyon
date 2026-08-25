@@ -109,7 +109,19 @@ Future<void> syncAccountNameToServer(TransactionWallet wallet) async {
 Future<void> closeAccountOnServer(TransactionWallet wallet) async {
   if (!FamilyServer.isSignedIn || !FamilyServer.isOwner) return;
   if (!isMainAccount(wallet)) return;
-  await FamilyServer.deleteAccount(wallet.walletPk);
+
+  try {
+    await FamilyServer.deleteAccount(wallet.walletPk);
+  } on FamilyServerException catch (error) {
+    // Дела на сервере может и не быть: счёт завели до появления счетов
+    // бизнесов, или связи не было в момент создания. Удалять нечего, и это не
+    // повод не дать закрыть счёт в приложении.
+    //
+    // Всё остальное пробрасываем: если дверь закрыть не удалось, человек
+    // должен об этом узнать, а не обнаружить через полгода, что по коду
+    // закрытого бизнеса всё ещё приходят.
+    if (error.statusCode != 404) rethrow;
+  }
 }
 
 // walletsOfAccount — дело целиком: главный счёт и все подсчета внутри.

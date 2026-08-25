@@ -100,17 +100,44 @@ func (r *Repository) ReplaceAccountCode(ctx context.Context, familyID, id, joinC
 	return account, nil
 }
 
-// DeleteAccount убирает счёт. Работники, закреплённые за ним, остаются в семье,
-// но без счёта: внешний ключ снимает привязку. Выгонять человека из-за закрытого
-// дела нельзя — руководитель может дать ему другое.
+// DeleteAccount закрывает дело. Работникам этого дела закрывается и доступ.
+//
+// Выгонять человека из семьи из-за закрытого бизнеса нельзя — руководитель
+// может дать ему другое дело, и запись со всей её историей должна сохраниться.
+// Но и оставлять его работать нельзя: внешний ключ снимает привязку к счёту, а
+// без привязки человек считается тем, кого позвали общим кодом семьи, — то есть
+// видящим и правящим все дела разом. Закрытие одного бизнеса тихо давало бы
+// доступ ко всем остальным.
+//
+// Поэтому доступ закрываем явно. Руководитель откроет его обратно, когда решит,
+// за какое дело человек возьмётся дальше.
 func (r *Repository) DeleteAccount(ctx context.Context, familyID, id string) error {
-	tag, err := r.pool.Exec(ctx,
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("repository delete account: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	// Сначала люди, потом сам счёт: после удаления счёта привязка уже снята
+	// внешним ключом, и найти этих людей было бы не по чему.
+	if _, err := tx.Exec(ctx,
+		`UPDATE users SET status = 'disabled'
+		  WHERE family_id = $1 AND account_id = $2 AND role <> 'owner'`,
+		familyID, id); err != nil {
+		return fmt.Errorf("repository close account access: %w", err)
+	}
+
+	tag, err := tx.Exec(ctx,
 		`DELETE FROM accounts WHERE family_id = $1 AND id = $2`, familyID, id)
 	if err != nil {
 		return fmt.Errorf("repository delete account: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return domain.ErrNotFound
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("repository delete account commit: %w", err)
 	}
 	return nil
 }

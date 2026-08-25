@@ -99,8 +99,12 @@ func TestSameAccountIdInDifferentFamilies(t *testing.T) {
 	}
 }
 
-// Закрытие дела не должно выгонять человека из семьи: руководитель может дать
-// ему другое.
+// Закрытие дела не выгоняет человека из семьи — руководитель может дать ему
+// другое, — но и работать ему больше не даёт.
+//
+// Без этого выходило наоборот: привязка снималась внешним ключом, человек без
+// привязки считался позванным общим кодом семьи, и закрытие одного бизнеса
+// тихо открывало ему все остальные.
 func TestClosingAccountKeepsThePerson(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
@@ -124,6 +128,20 @@ func TestClosingAccountKeepsThePerson(t *testing.T) {
 	}
 	if stored.AccountID != "" {
 		t.Fatalf("у работника остался закрытый счёт %q", stored.AccountID)
+	}
+	// И главное: доступ закрыт. Иначе он оказался бы наравне с позванным общим
+	// кодом семьи — видящим и правящим все дела.
+	if stored.IsActive() {
+		t.Fatal("закрытие дела оставило работнику доступ ко всем остальным")
+	}
+
+	// Руководителя это не задевает: у него счёта нет и не было.
+	boss2, err := repo.UserByID(ctx, boss.ID)
+	if err != nil {
+		t.Fatalf("прочитать руководителя: %v", err)
+	}
+	if !boss2.IsActive() {
+		t.Fatal("закрытие дела закрыло доступ руководителю")
 	}
 }
 
@@ -163,5 +181,50 @@ func TestReplacedAccountCodeStopsTheOldOne(t *testing.T) {
 	}
 	if stored.AccountID != "wallet-shop" {
 		t.Fatal("смена кода оторвала работника от его дела")
+	}
+}
+
+// Вход через Google по коду счёта закрепляет за делом так же, как вход по
+// паролю. Раньше здесь искали только среди семей, и работник, которому дали
+// код дела, получал «семья не найдена» при верном коде.
+func TestGoogleJoinByAccountCode(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	boss := makeFamily(t, repo, "1")
+	shop, err := repo.CreateAccount(ctx, boss.FamilyID, "wallet-shop", "Магазин", "SHOPCODE")
+	if err != nil {
+		t.Fatalf("создать счёт: %v", err)
+	}
+
+	seller, err := repo.JoinFamilyWithGoogle(ctx, "SHOPCODE", "seller@example.com",
+		"Далер", "google-sub-1", "seller@example.com")
+	if err != nil {
+		t.Fatalf("прийти по коду счёта через Google: %v", err)
+	}
+	if seller.AccountID != shop.ID {
+		t.Fatalf("работник закреплён за %q, ждали %q", seller.AccountID, shop.ID)
+	}
+	if seller.Status != domain.StatusPending {
+		t.Fatalf("статус %q, ждали ожидание подтверждения", seller.Status)
+	}
+
+	// Счёт доезжает и до чтения: приложение узнаёт из него, в каком деле работать.
+	stored, err := repo.UserByID(ctx, seller.ID)
+	if err != nil {
+		t.Fatalf("прочитать работника: %v", err)
+	}
+	if stored.AccountID != shop.ID {
+		t.Fatalf("прочитанный работник закреплён за %q", stored.AccountID)
+	}
+
+	// Общий код семьи через Google по-прежнему пускает ко всему.
+	helper, err := repo.JoinFamilyWithGoogle(ctx, "CODE1", "helper@example.com",
+		"Помощник", "google-sub-2", "helper@example.com")
+	if err != nil {
+		t.Fatalf("прийти по общему коду через Google: %v", err)
+	}
+	if helper.AccountID != "" {
+		t.Fatalf("позванный общим кодом оказался закреплён за %q", helper.AccountID)
 	}
 }

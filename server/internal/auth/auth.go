@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"hamyon/internal/domain"
 
@@ -17,6 +18,14 @@ import (
 type Claims struct {
 	FamilyID string      `json:"fid"`
 	Role     domain.Role `json:"role"`
+
+	// TokenVersion — поколение, в котором выписан токен. Смена пароля
+	// увеличивает счётчик у человека, и токены прежних поколений перестают
+	// приниматься. Токены, выписанные до появления счётчика, поля не имеют, и
+	// нулевое значение по умолчанию — это ровно то поколение, в котором они и
+	// были выписаны.
+	TokenVersion int `json:"tv"`
+
 	jwt.RegisteredClaims
 }
 
@@ -24,6 +33,11 @@ type Identity struct {
 	UserID   string
 	FamilyID string
 	Role     domain.Role
+
+	// TokenVersion — поколение, в котором выписан этот токен. Сверяется с тем,
+	// что записано у человека: разошлись — значит пароль с тех пор меняли, и
+	// доступ по этому токену оборван.
+	TokenVersion int
 }
 
 func (i Identity) IsOwner() bool { return i.Role == domain.RoleOwner }
@@ -43,8 +57,9 @@ func CheckPassword(hash, password string) bool {
 func IssueToken(secret []byte, user domain.User, ttl time.Duration) (string, time.Time, error) {
 	expiresAt := time.Now().Add(ttl)
 	claims := Claims{
-		FamilyID: user.FamilyID,
-		Role:     user.Role,
+		FamilyID:     user.FamilyID,
+		Role:         user.Role,
+		TokenVersion: user.TokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   user.ID,
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
@@ -72,9 +87,10 @@ func ParseToken(secret []byte, token string) (Identity, error) {
 	}
 
 	return Identity{
-		UserID:   claims.Subject,
-		FamilyID: claims.FamilyID,
-		Role:     claims.Role,
+		UserID:       claims.Subject,
+		FamilyID:     claims.FamilyID,
+		Role:         claims.Role,
+		TokenVersion: claims.TokenVersion,
 	}, nil
 }
 
@@ -89,6 +105,12 @@ func GenerateJoinCode() (string, error) {
 	return encoder.EncodeToString(raw), nil
 }
 
+// recoveryGroup — длина части, на которые разбит код восстановления. Ею
+// пользуются и выдача, и разбор введённого, чтобы форма кода задавалась в одном
+// месте: разойдись они, человек записал бы код в одном виде, а сверялся бы с
+// другим.
+const recoveryGroup = 6
+
 // GenerateRecoveryCode делает код, которым главный вернёт себе доступ, если
 // забудет пароль. Длиннее кода приглашения: тот диктуют своим и меняют, а этот
 // человек хранит годами, и подобрать его не должно быть возможно.
@@ -98,15 +120,54 @@ func GenerateRecoveryCode() (string, error) {
 		return "", fmt.Errorf("auth generate recovery code: %w", err)
 	}
 	encoder := base32.NewEncoding("ABCDEFGHJKLMNPQRSTUVWXYZ23456789").WithPadding(base32.NoPadding)
-	code := encoder.EncodeToString(raw)
-	// Разбиваем на части: так его проще списать и продиктовать без ошибок.
-	return code[0:6] + "-" + code[6:12] + "-" + code[12:18] + "-" + code[18:24], nil
+	// Разбиваем на части тем же кодом, что разбирает введённое: так выданное и
+	// принимаемое совпадают по построению.
+	return NormalizeRecoveryCode(encoder.EncodeToString(raw)), nil
 }
 
-// NormalizeRecoveryCode приводит введённое к виду, в котором код выдавался:
-// человек мог списать его строчными или потерять дефисы.
+// NormalizeRecoveryCode приводит введённое к виду, в котором код выдавался.
+// Человек списывает код с бумажки спустя месяцы: строчными, без дефисов, с
+// пробелами вместо них. Хеш в базе посчитан от кода с дефисами, поэтому мало
+// выбросить разделители — их надо расставить обратно ровно так, как при выдаче.
+//
+// Всё, что не буква и не цифра, считается разделителем и выбрасывается, а
+// оставшееся снова режется на группы по recoveryGroup. Значащие символы при
+// этом не теряются: в алфавите кода только заглавные буквы и цифры.
 func NormalizeRecoveryCode(code string) string {
-	return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), " ", ""))
+	plain := significantOnly(code)
+	var grouped strings.Builder
+	for start := 0; start < len(plain); start += recoveryGroup {
+		if start > 0 {
+			grouped.WriteByte('-')
+		}
+		end := min(start+recoveryGroup, len(plain))
+		grouped.WriteString(plain[start:end])
+	}
+	return grouped.String()
+}
+
+// NormalizeJoinCode приводит введённый код приглашения к тому виду, в котором
+// он выдан. Код диктуют вслух и переписывают с чужого экрана, поэтому в нём
+// оказываются пробелы, дефисы и строчные буквы — обрезать одни лишь края
+// строки мало: код с пробелом посередине не находился, и человек получал
+// «семья не найдена» при верном коде.
+//
+// Значащие символы не теряются: в алфавите кода только заглавные буквы и цифры,
+// и притом без похожих друг на друга — ни нуля с буквой O, ни единицы с I.
+func NormalizeJoinCode(code string) string {
+	return significantOnly(code)
+}
+
+// significantOnly оставляет только буквы и цифры, приводя их к заглавным. Всё
+// остальное — разделители, как бы человек их ни записал.
+func significantOnly(code string) string {
+	var letters strings.Builder
+	for _, symbol := range strings.ToUpper(strings.TrimSpace(code)) {
+		if unicode.IsLetter(symbol) || unicode.IsDigit(symbol) {
+			letters.WriteRune(symbol)
+		}
+	}
+	return letters.String()
 }
 
 func NormalizeLogin(login string) string {

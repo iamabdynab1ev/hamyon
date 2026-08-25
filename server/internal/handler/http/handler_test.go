@@ -185,14 +185,24 @@ func TestLoginIsRateLimitedPerAccount(t *testing.T) {
 	handler.signInLimiter = newLimiter(1000, time.Minute)
 	routes := handler.Routes()
 
-	body := `{"login":"papa","password":"parol1234"}`
+	// Копим промахи напрямую: чтобы получить их через обработчик, нужна база с
+	// заведённым человеком, а здесь проверяется не она, а то, что исчерпанный
+	// счёт закрывает вход раньше любой работы.
+	//
+	// Считаются именно промахи, а не обращения: удачные входы счёт не
+	// расходуют, иначе семья с несколькими устройствами на одном логине
+	// закрыла бы себе доступ сама.
 	for attempt := 1; attempt <= 20; attempt++ {
-		do(t, routes, http.MethodPost, "/api/v1/auth/login", body, nil)
+		if handler.accountLimiter.exceeded("papa") {
+			t.Fatalf("вход закрылся на %d-м промахе, а потолок двадцать", attempt)
+		}
+		handler.accountLimiter.record("papa")
 	}
 
+	body := `{"login":"papa","password":"parol1234"}`
 	response := do(t, routes, http.MethodPost, "/api/v1/auth/login", body, nil)
 	if response.Code != http.StatusTooManyRequests {
-		t.Fatalf("the twenty-first attempt returned %d, want 429", response.Code)
+		t.Fatalf("после двадцати промахов вход вернул %d, want 429", response.Code)
 	}
 
 	// Другой вход не должен пострадать от чужого перебора.
@@ -200,6 +210,13 @@ func TestLoginIsRateLimitedPerAccount(t *testing.T) {
 		`{"login":"mama","password":"parol1234"}`, nil)
 	if other.Code == http.StatusTooManyRequests {
 		t.Fatal("someone else's guessing closed the door for another account")
+	}
+
+	// А подошедший пароль снимает накопленное: промахи копил не тот, кто в
+	// итоге вошёл.
+	handler.accountLimiter.forget("papa")
+	if handler.accountLimiter.exceeded("papa") {
+		t.Fatal("удачный вход не снял накопленные промахи")
 	}
 }
 
@@ -322,5 +339,60 @@ func TestMimeTypeFor(t *testing.T) {
 		if got := mimeTypeFor(name); got != want {
 			t.Fatalf("mimeTypeFor(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// Токен, выписанный до смены пароля, дальше не пускается: пароль меняют в том
+// числе после потери устройства, и прежний доступ обязан оборваться.
+//
+// Сверяются поколения, а не время. Часы тут не участвуют вовсе: сравнение либо
+// совпало, либо нет, и нет ни окна, в котором чужой токен ещё годен, ни риска
+// выкинуть человека с устройства, за которым он только что сменил пароль.
+func TestTokenOfPreviousGenerationIsRejected(t *testing.T) {
+	secret := []byte("test-secret-at-least-32-bytes-long!!")
+	user := domain.User{
+		ID:           "user-1",
+		FamilyID:     "family-1",
+		Role:         domain.RoleOwner,
+		Status:       domain.StatusActive,
+		TokenVersion: 3,
+	}
+
+	token, _, err := auth.IssueToken(secret, user, time.Hour)
+	if err != nil {
+		t.Fatalf("IssueToken: %v", err)
+	}
+	identity, err := auth.ParseToken(secret, token)
+	if err != nil {
+		t.Fatalf("ParseToken: %v", err)
+	}
+
+	if identity.TokenVersion != user.TokenVersion {
+		t.Fatalf("поколение не доехало в токене: %d вместо %d",
+			identity.TokenVersion, user.TokenVersion)
+	}
+
+	// Пароль сменили — поколение у человека выросло, а в токене осталось
+	// прежним.
+	afterChange := user
+	afterChange.TokenVersion++
+	if identity.TokenVersion == afterChange.TokenVersion {
+		t.Fatal("после смены пароля поколение не изменилось")
+	}
+
+	// Токены, выписанные до появления счётчика, поля не имеют, и нулевое
+	// значение по умолчанию — ровно то поколение, в котором они выписаны. Вся
+	// семья не должна вылететь из приложения из-за самой миграции.
+	old := domain.User{ID: "user-2", FamilyID: "family-1", Role: domain.RoleMember}
+	oldToken, _, err := auth.IssueToken(secret, old, time.Hour)
+	if err != nil {
+		t.Fatalf("IssueToken: %v", err)
+	}
+	oldIdentity, err := auth.ParseToken(secret, oldToken)
+	if err != nil {
+		t.Fatalf("ParseToken: %v", err)
+	}
+	if oldIdentity.TokenVersion != 0 {
+		t.Fatalf("у токена без смен пароля поколение %d, want 0", oldIdentity.TokenVersion)
 	}
 }

@@ -2,10 +2,8 @@ package http
 
 import (
 	"errors"
-	"io"
 	"net/http"
 	"path"
-	"strconv"
 	"strings"
 
 	"hamyon/internal/auth"
@@ -91,7 +89,7 @@ func (h *Handler) downloadSyncFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := h.store.Open(storageKey)
+	body, _, err := h.store.Open(storageKey)
 	if err != nil {
 		h.writeDomainError(w, err)
 		return
@@ -100,11 +98,11 @@ func (h *Handler) downloadSyncFile(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Length", strconv.FormatInt(file.SizeBytes, 10))
-	w.Header().Set("Last-Modified", file.UpdatedAt.UTC().Format(http.TimeFormat))
-	if _, err := io.Copy(w, body); err != nil {
-		h.log.Error("send sync file", "name", name, "error", err)
-	}
+
+	// Длину и Last-Modified ставит ServeContent, причём длину — по настоящему
+	// файлу, а не по записи в базе: файл обмена читает другое устройство и
+	// сливает к себе, и обрезанный на середине он испортил бы слияние.
+	http.ServeContent(w, r, "", file.UpdatedAt, body)
 }
 
 func (h *Handler) deleteSyncFile(w http.ResponseWriter, r *http.Request) {

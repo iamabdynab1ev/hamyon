@@ -86,3 +86,81 @@ func TestRecoveryCodeIsSingleUse(t *testing.T) {
 		t.Fatalf("password hash = %q", passwordHash)
 	}
 }
+
+// Смена пароля обязана увеличивать поколение токенов: по нему обрываются
+// токены, выписанные раньше. Без этого потерянный телефон продолжал бы работать
+// до конца месячного срока жизни токена.
+func TestPasswordChangeBumpsTokenVersion(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	boss := makeFamily(t, repo, "1")
+	before, err := repo.UserByID(ctx, boss.ID)
+	if err != nil {
+		t.Fatalf("user by id: %v", err)
+	}
+	// У новой записи поколение нулевое: токены, выписанные до появления
+	// счётчика, тоже читаются как нулевые и продолжают работать.
+	if before.TokenVersion != 0 {
+		t.Fatalf("у новой записи поколение %d, want 0", before.TokenVersion)
+	}
+
+	if err := repo.SetPassword(ctx, boss.ID, "new-hash"); err != nil {
+		t.Fatalf("set password: %v", err)
+	}
+	afterOwn, err := repo.UserByID(ctx, boss.ID)
+	if err != nil {
+		t.Fatalf("user by id: %v", err)
+	}
+	if afterOwn.TokenVersion != before.TokenVersion+1 {
+		t.Fatalf("смена своего пароля дала поколение %d, want %d",
+			afterOwn.TokenVersion, before.TokenVersion+1)
+	}
+
+	// То же самое, когда пароль задаёт главный клиенту: у клиента могли увести
+	// устройство, и старый доступ обязан оборваться так же.
+	client, err := repo.JoinFamily(ctx, "CODE1", "client", "Далер", "hash")
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	if _, err := repo.ApproveMember(ctx, boss.FamilyID, client.ID); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	clientBefore, err := repo.UserByID(ctx, client.ID)
+	if err != nil {
+		t.Fatalf("user by id: %v", err)
+	}
+	if err := repo.SetMemberPassword(ctx, boss.FamilyID, client.ID, "reset-hash"); err != nil {
+		t.Fatalf("set member password: %v", err)
+	}
+	clientAfter, err := repo.UserByID(ctx, client.ID)
+	if err != nil {
+		t.Fatalf("user by id: %v", err)
+	}
+	if clientAfter.TokenVersion != clientBefore.TokenVersion+1 {
+		t.Fatal("сброс пароля главным не оборвал прежние токены клиента")
+	}
+
+	// Смена пароля у клиента не должна задевать главного: иначе главный
+	// вылетал бы из приложения каждый раз, когда сбрасывает кому-то пароль.
+	bossUntouched, err := repo.UserByID(ctx, boss.ID)
+	if err != nil {
+		t.Fatalf("user by id: %v", err)
+	}
+	if bossUntouched.TokenVersion != afterOwn.TokenVersion {
+		t.Fatal("смена пароля клиенту оборвала токены главного")
+	}
+
+	// И восстановление по коду: им пользуются как раз тогда, когда доступ уже
+	// потерян, — тем более нельзя оставлять чужие токены годными.
+	if err := repo.ReplaceRecoveryCode(ctx, boss.ID, "recovered-hash", "fresh-recovery"); err != nil {
+		t.Fatalf("replace recovery code: %v", err)
+	}
+	afterRecovery, err := repo.UserByID(ctx, boss.ID)
+	if err != nil {
+		t.Fatalf("user by id: %v", err)
+	}
+	if afterRecovery.TokenVersion != afterOwn.TokenVersion+1 {
+		t.Fatal("восстановление доступа не оборвало прежние токены")
+	}
+}

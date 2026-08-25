@@ -56,12 +56,26 @@ func (s *Store) Save(key string, src io.Reader) (int64, error) {
 	return written, nil
 }
 
-func (s *Store) Open(key string) (io.ReadCloser, error) {
+// Open отдаёт содержимое и его настоящий размер на диске. Размер берётся
+// отсюда, а не из базы: разойдись они — из-за оборванной записи или правки
+// файла в обход сервера, — клиент получил бы обещанное в заголовке количество
+// байт, которого нет, и скачивание оборвалось бы на середине.
+//
+// Возвращается io.ReadSeekCloser, чтобы отдачей занимался http.ServeContent:
+// он сам ставит длину, отвечает на дозагрузку с середины и на повторный запрос
+// неизменившегося файла.
+func (s *Store) Open(key string) (io.ReadSeekCloser, int64, error) {
 	file, err := os.Open(filepath.Join(s.root, key))
 	if err != nil {
-		return nil, fmt.Errorf("storage open: %w", err)
+		return nil, 0, fmt.Errorf("storage open: %w", err)
 	}
-	return file, nil
+
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, 0, fmt.Errorf("storage open stat: %w", err)
+	}
+	return file, info.Size(), nil
 }
 
 func (s *Store) Remove(key string) error {

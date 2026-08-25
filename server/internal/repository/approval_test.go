@@ -174,12 +174,30 @@ func TestRemoveMemberTakesEverythingWithThem(t *testing.T) {
 		"sync-client.sqlite", "sync", "key-1", 100, false); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
+	if _, err := repo.CreateAttachment(ctx, boss.FamilyID, client.ID,
+		"public-1", "чек.jpg", "image/jpeg", "key-2", 200); err != nil {
+		t.Fatalf("attachment: %v", err)
+	}
 	if _, err := repo.AddComment(ctx, boss.FamilyID, client.ID, "tx-1", "мой ответ"); err != nil {
 		t.Fatalf("comment: %v", err)
 	}
 
-	if err := repo.RemoveMember(ctx, boss.FamilyID, client.ID); err != nil {
+	storageKeys, err := repo.RemoveMember(ctx, boss.FamilyID, client.ID)
+	if err != nil {
 		t.Fatalf("remove: %v", err)
+	}
+
+	// Ключи содержимого обязаны вернуться наверх: строки из базы уносит каскад,
+	// а файлы на диске удалить больше некому — записей о них уже нет.
+	if len(storageKeys) != 2 {
+		t.Fatalf("вернулось %d ключей файлов, ждали 2: %v", len(storageKeys), storageKeys)
+	}
+	returned := map[string]bool{}
+	for _, key := range storageKeys {
+		returned[key] = true
+	}
+	if !returned["key-1"] || !returned["key-2"] {
+		t.Fatalf("вернулись не те ключи: %v", storageKeys)
 	}
 
 	// Человек исчез вместе со своими файлами и сообщениями.
@@ -202,7 +220,7 @@ func TestRemoveMemberTakesEverythingWithThem(t *testing.T) {
 	}
 
 	// Главного удалить нельзя: семья осталась бы без того, кто ею управляет.
-	if err := repo.RemoveMember(ctx, boss.FamilyID, boss.ID); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := repo.RemoveMember(ctx, boss.FamilyID, boss.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("the owner was removed: %v", err)
 	}
 
@@ -212,7 +230,7 @@ func TestRemoveMemberTakesEverythingWithThem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("join: %v", err)
 	}
-	if err := repo.RemoveMember(ctx, boss.FamilyID, other.ID); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := repo.RemoveMember(ctx, boss.FamilyID, other.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("someone else's client was removed: %v", err)
 	}
 	_ = stranger

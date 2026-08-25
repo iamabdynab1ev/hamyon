@@ -20,6 +20,11 @@ type setMemberPasswordRequest struct {
 // changePassword — человек меняет свой пароль. Старый спрашиваем обязательно:
 // иначе тот, кто дорвался до чужого открытого приложения, сменил бы пароль и
 // забрал учётную запись себе.
+//
+// В ответ выдаём новую сессию. Смена пароля обрывает все выписанные до неё
+// токены — в этом её смысл, — и без свежего токена человек вылетел бы с того
+// самого устройства, за которым только что сменил пароль. Остальные устройства
+// при этом переспросят пароль, как и задумано.
 func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 	identity, _ := auth.IdentityFrom(r.Context())
 
@@ -59,7 +64,14 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	// Перечитываем: отметку времени смены пароля проставила база, и в токен
+	// должно попасть состояние, которое там теперь и лежит.
+	updated, err := h.repo.UserByID(r.Context(), identity.UserID)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	h.respondWithSession(w, r, updated, "")
 }
 
 // setMemberPassword — главный задаёт клиенту новый пароль. Забытый пароль

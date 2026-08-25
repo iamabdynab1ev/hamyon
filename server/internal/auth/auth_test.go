@@ -198,14 +198,101 @@ func TestGenerateRecoveryCode(t *testing.T) {
 }
 
 func TestNormalizeRecoveryCode(t *testing.T) {
-	// Человек мог списать код строчными или с пробелами — это тот же код.
+	// Человек списывает код с бумажки спустя месяцы. Строчными, без дефисов, с
+	// пробелами вместо них, в четыре строки — это всё тот же код, и все эти
+	// написания обязаны привести к тому виду, от которого посчитан хеш.
 	for raw, want := range map[string]string{
 		"abcdef-ghjklm-npqrst-uvwxyz":       "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
 		"  ABCDEF-GHJKLM-NPQRST-UVWXYZ  ":   "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
 		"ABCDEF - GHJKLM - NPQRST - UVWXYZ": "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+		// Дефисы потеряны — самый частый случай, и раньше он не работал.
+		"ABCDEFGHJKLMNPQRSTUVWXYZ":       "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+		"abcdefghjklmnpqrstuvwxyz":       "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+		"ABCDEF GHJKLM NPQRST UVWXYZ":    "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+		"ABCDEF\nGHJKLM\nNPQRST\nUVWXYZ": "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+		// Длинные тире и лишние разделители тоже не должны мешать: человек
+		// печатает то, что подставил редактор.
+		"ABCDEF—GHJKLM–NPQRST_UVWXYZ": "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+		"":                            "",
 	} {
 		if got := NormalizeRecoveryCode(raw); got != want {
 			t.Fatalf("NormalizeRecoveryCode(%q) = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+// Выданный код обязан приниматься обратно и в том виде, в каком его показали,
+// и списанным без дефисов. Проверка идёт по настоящему GenerateRecoveryCode:
+// разойдись выдача с разбором — здесь это и всплывёт.
+func TestGeneratedRecoveryCodeSurvivesRetyping(t *testing.T) {
+	code, err := GenerateRecoveryCode()
+	if err != nil {
+		t.Fatalf("GenerateRecoveryCode: %v", err)
+	}
+
+	if NormalizeRecoveryCode(code) != code {
+		t.Fatalf("выданный код не совпал сам с собой: %q -> %q",
+			code, NormalizeRecoveryCode(code))
+	}
+
+	plain := strings.ReplaceAll(code, "-", "")
+	if got := NormalizeRecoveryCode(plain); got != code {
+		t.Fatalf("код без дефисов не принят: %q -> %q, want %q", plain, got, code)
+	}
+	if got := NormalizeRecoveryCode(strings.ToLower(plain)); got != code {
+		t.Fatalf("код строчными без дефисов не принят: %q -> %q, want %q",
+			strings.ToLower(plain), got, code)
+	}
+
+	// Хеш считается от выданного вида, поэтому важно не «похоже», а точное
+	// совпадение с тем, что уйдёт в CheckPassword.
+	hash, err := HashPassword(code)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	if !CheckPassword(hash, NormalizeRecoveryCode(plain)) {
+		t.Fatal("код, списанный без дефисов, не прошёл проверку по хешу")
+	}
+}
+
+// Код приглашения диктуют вслух и переписывают с чужого экрана: пробелы,
+// дефисы и строчные буквы в нём неизбежны, и все они означают тот же код.
+// Пробел посередине раньше давал «семья не найдена» при верном коде.
+func TestNormalizeJoinCode(t *testing.T) {
+	for raw, want := range map[string]string{
+		"H8GZHC7W":     "H8GZHC7W",
+		"h8gzhc7w":     "H8GZHC7W",
+		"  H8GZHC7W  ": "H8GZHC7W",
+		// Ровно то, что не работало: разделители внутри кода.
+		"H8GZ HC7W":    "H8GZHC7W",
+		"H8GZ-HC7W":    "H8GZHC7W",
+		"h8gz hc7w":    "H8GZHC7W",
+		" H8 GZ HC 7W": "H8GZHC7W",
+		"":             "",
+	} {
+		if got := NormalizeJoinCode(raw); got != want {
+			t.Fatalf("NormalizeJoinCode(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+// Выданный код обязан приниматься обратно как есть и записанным вручную.
+func TestGeneratedJoinCodeSurvivesRetyping(t *testing.T) {
+	code, err := GenerateJoinCode()
+	if err != nil {
+		t.Fatalf("GenerateJoinCode: %v", err)
+	}
+	if NormalizeJoinCode(code) != code {
+		t.Fatalf("выданный код не совпал сам с собой: %q -> %q",
+			code, NormalizeJoinCode(code))
+	}
+	if got := NormalizeJoinCode(strings.ToLower(code)); got != code {
+		t.Fatalf("код строчными не принят: %q, want %q", got, code)
+	}
+	// Человек разбивает длинную строку на части, когда переписывает.
+	spaced := code[:4] + " " + code[4:]
+	if got := NormalizeJoinCode(spaced); got != code {
+		t.Fatalf("код с пробелом посередине не принят: %q -> %q, want %q",
+			spaced, got, code)
 	}
 }

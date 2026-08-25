@@ -204,3 +204,39 @@ func TestLimitByUserPassesWhenIdentityIsMissing(t *testing.T) {
 		t.Fatal("a request without an identity was dropped")
 	}
 }
+
+// У входа по паролю считаются только промахи, а удачный вход обнуляет счёт.
+// Иначе семья, где на одном логине несколько устройств, исчерпала бы лимит
+// собственными нормальными входами и закрыла бы себе доступ.
+func TestOnlyFailedAttemptsCount(t *testing.T) {
+	limit := newLimiter(3, time.Minute)
+
+	// Сколько угодно проверок без записи промаха ничего не расходуют.
+	for i := 0; i < 10; i++ {
+		if limit.exceeded("mama") {
+			t.Fatalf("проверка %d исчерпала лимит, хотя промахов не было", i+1)
+		}
+	}
+
+	// Три промаха подряд — потолок.
+	limit.record("mama")
+	limit.record("mama")
+	if limit.exceeded("mama") {
+		t.Fatal("лимит исчерпан после двух промахов из трёх")
+	}
+	limit.record("mama")
+	if !limit.exceeded("mama") {
+		t.Fatal("три промаха не исчерпали лимит из трёх")
+	}
+
+	// Счёт у каждого входа свой: перебор к одному не должен закрывать другой.
+	if limit.exceeded("papa") {
+		t.Fatal("промахи по чужому логину закрыли вход этому")
+	}
+
+	// Подошедший пароль снимает накопленное: промахи были не его.
+	limit.forget("mama")
+	if limit.exceeded("mama") {
+		t.Fatal("удачный вход не обнулил счёт промахов")
+	}
+}

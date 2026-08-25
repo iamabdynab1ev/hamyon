@@ -38,6 +38,11 @@ type Handler struct {
 	// Выкладка файлов дороже всего остального: каждая пишет на диск.
 	uploadLimiter *limiter
 
+	// Вложение по короткой ссылке отдаётся без токена — значит и лимит у него
+	// по адресу. Потолок высокий: заметка с несколькими фотографиями открывает
+	// их разом, и обычное чтение упираться в него не должно.
+	downloadLimiter *limiter
+
 	rates  *ratesCaches
 	google *auth.GoogleVerifier
 }
@@ -57,10 +62,11 @@ func New(cfg config.Config, repo *repository.Repository, store *storage.Store, l
 		registerLimiter: newLimiter(20, time.Hour),
 		// Обмен изменениями делает несколько запросов за раз и повторяется
 		// часто, поэтому потолок высокий: он ловит поток, а не работу.
-		userLimiter:   newLimiter(300, time.Minute),
-		uploadLimiter: newLimiter(60, time.Minute),
-		rates:         &ratesCaches{},
-		google:        auth.NewGoogleVerifier(cfg.GoogleClientIDs),
+		userLimiter:     newLimiter(300, time.Minute),
+		uploadLimiter:   newLimiter(60, time.Minute),
+		downloadLimiter: newLimiter(240, time.Minute),
+		rates:           &ratesCaches{},
+		google:          auth.NewGoogleVerifier(cfg.GoogleClientIDs),
 	}
 }
 
@@ -86,8 +92,10 @@ func (h *Handler) Routes() http.Handler {
 	})
 
 	// Короткий путь: эта ссылка сохраняется в заметке операции и открывается
-	// без авторизации, поэтому она живёт вне /api/v1.
-	router.Get("/a/{key}", h.downloadAttachment)
+	// без авторизации, поэтому она живёт вне /api/v1. Раз токена здесь нет,
+	// единственный, кого можно посчитать, — адрес: иначе по одной утёкшей
+	// ссылке можно было бы бесконечно дёргать базу и диск.
+	router.With(h.limitByIP(h.downloadLimiter)).Get("/a/{key}", h.downloadAttachment)
 
 	router.Route("/api/v1", func(api chi.Router) {
 		api.With(h.limitByIP(h.registerLimiter)).
@@ -118,6 +126,14 @@ func (h *Handler) Routes() http.Handler {
 				Post("/attachments", h.uploadAttachment)
 			private.Get("/attachments", h.attachments)
 			private.Delete("/attachments/{key}", h.deleteAttachment)
+
+			// Счета бизнесов. У каждого свой код приглашения: работник вводит
+			// его при регистрации и оказывается закреплён за этим делом.
+			private.Get("/accounts", h.accounts)
+			private.Post("/accounts", h.createAccount)
+			private.Post("/accounts/{accountID}/name", h.renameAccount)
+			private.Post("/accounts/{accountID}/code", h.replaceAccountCode)
+			private.Delete("/accounts/{accountID}", h.deleteAccount)
 
 			private.Post("/me/password", h.changePassword)
 			private.Post("/family/members/{userID}/password", h.setMemberPassword)
@@ -198,6 +214,20 @@ func (h *Handler) authenticate(next http.Handler) http.Handler {
 		user, err := h.repo.UserByID(r.Context(), identity.UserID)
 		if err != nil || !user.IsActive() {
 			writeError(w, http.StatusUnauthorized, "account is not active")
+			return
+		}
+
+		// Токен живёт месяц, а пароль меняют в том числе потому, что до
+		// устройства кто-то добрался. Всё, что выписано раньше последней смены
+		// пароля, дальше не пускаем: иначе вошедший до этого продолжал бы
+		// работать ещё несколько недель.
+		//
+		// Смена пароля увеличивает поколение токенов, поэтому несовпадение
+		// значит одно: пароль с тех пор меняли, а этот токен выписан раньше.
+		// Пароль меняют в том числе потому, что до устройства кто-то добрался,
+		// и такой доступ обязан оборваться сразу, а не через месяц.
+		if identity.TokenVersion != user.TokenVersion {
+			writeError(w, http.StatusUnauthorized, "password changed, sign in again")
 			return
 		}
 

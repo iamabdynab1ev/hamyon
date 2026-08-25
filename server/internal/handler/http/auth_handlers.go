@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -98,7 +99,7 @@ func (h *Handler) registerFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.respondWithSessionAndRecovery(w, user, joinCode, recoveryCode)
+	h.respondWithSessionAndRecovery(w, r, user, joinCode, recoveryCode)
 }
 
 func (h *Handler) joinFamily(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +111,7 @@ func (h *Handler) joinFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	joinCode := strings.ToUpper(strings.TrimSpace(req.JoinCode))
+	joinCode := auth.NormalizeJoinCode(req.JoinCode)
 	if joinCode == "" {
 		writeError(w, http.StatusBadRequest, "joinCode is required")
 		return
@@ -122,8 +123,17 @@ func (h *Handler) joinFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := h.repo.JoinFamily(r.Context(), joinCode,
-		auth.NormalizeLogin(req.Login), strings.TrimSpace(req.Name), passwordHash)
+	// Код может быть двух видов, и человек не обязан знать, какой ему дали.
+	// Сначала ищем среди счетов: код счёта закрепляет работника за одним делом,
+	// и это самый частый случай. Не нашли — пробуем общий код семьи, который
+	// пускает ко всему.
+	login := auth.NormalizeLogin(req.Login)
+	trimmedName := strings.TrimSpace(req.Name)
+
+	user, err := h.repo.JoinAccount(r.Context(), joinCode, login, trimmedName, passwordHash)
+	if errors.Is(err, domain.ErrNotFound) {
+		user, err = h.repo.JoinFamily(r.Context(), joinCode, login, trimmedName, passwordHash)
+	}
 	if err != nil {
 		h.writeDomainError(w, err)
 		return
@@ -149,8 +159,11 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Лимит по адресу не спасёт, если пароль к одному входу подбирают с разных
-	// адресов, поэтому у каждого входа есть свой счётчик попыток.
-	if !h.accountLimiter.allow(login) {
+	// адресов, поэтому у каждого входа есть свой счётчик попыток. Считаются
+	// только промахи, а удачный вход счёт обнуляет: иначе семья, где на одном
+	// логине несколько устройств, исчерпала бы лимит собственными нормальными
+	// входами и закрыла бы себе доступ.
+	if h.accountLimiter.exceeded(login) {
 		h.tooManyRequests(w, h.accountLimiter)
 		return
 	}
@@ -159,9 +172,11 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	// Отвечаем одинаково на неизвестный логин и на неверный пароль, чтобы по
 	// ответу нельзя было перебором узнать, какие логины существуют.
 	if err != nil || !auth.CheckPassword(passwordHash, req.Password) {
+		h.accountLimiter.record(login)
 		writeError(w, http.StatusUnauthorized, "invalid login or password")
 		return
 	}
+	h.accountLimiter.forget(login)
 	// Пришедший по коду ещё ждёт согласия главного — это не отказ, а «пока
 	// рано», и приложение показывает экран ожидания вместо ошибки.
 	if user.Status == domain.StatusPending {
@@ -173,11 +188,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.respondWithSession(w, user, "")
+	h.respondWithSession(w, r, user, "")
 }
 
-func (h *Handler) respondWithSession(w http.ResponseWriter, user domain.User, joinCode string) {
-	h.respondWithSessionAndRecovery(w, user, joinCode, "")
+func (h *Handler) respondWithSession(w http.ResponseWriter, r *http.Request,
+	user domain.User, joinCode string) {
+	h.respondWithSessionAndRecovery(w, r, user, joinCode, "")
 }
 
 // recoverAccess возвращает доступ по коду восстановления. Прежний код при этом
@@ -198,8 +214,9 @@ func (h *Handler) recoverAccess(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "login and recoveryCode are required")
 		return
 	}
-	// Подбор кода ограничиваем по тому же счёту, что и подбор пароля.
-	if !h.accountLimiter.allow(login) {
+	// Подбор кода ограничиваем по тому же счёту, что и подбор пароля, и так же
+	// считаем только промахи.
+	if h.accountLimiter.exceeded(login) {
 		h.tooManyRequests(w, h.accountLimiter)
 		return
 	}
@@ -208,9 +225,11 @@ func (h *Handler) recoverAccess(w http.ResponseWriter, r *http.Request) {
 	// Отвечаем одинаково на неизвестный логин, отсутствующий код и неверный:
 	// иначе по ответу можно было бы узнать, у кого код есть.
 	if err != nil || storedHash == "" || !auth.CheckPassword(storedHash, code) {
+		h.accountLimiter.record(login)
 		writeError(w, http.StatusUnauthorized, "invalid login or recovery code")
 		return
 	}
+	h.accountLimiter.forget(login)
 
 	passwordHash, err := auth.HashPassword(req.NewPassword)
 	if err != nil {
@@ -238,10 +257,28 @@ func (h *Handler) recoverAccess(w http.ResponseWriter, r *http.Request) {
 		h.writeDomainError(w, err)
 		return
 	}
-	h.respondWithSessionAndRecovery(w, user, "", freshCode)
+	h.respondWithSessionAndRecovery(w, r, user, "", freshCode)
 }
 
-func (h *Handler) respondWithSessionAndRecovery(w http.ResponseWriter, user domain.User, joinCode, recoveryCode string) {
+func (h *Handler) respondWithSessionAndRecovery(w http.ResponseWriter, r *http.Request,
+	user domain.User, joinCode, recoveryCode string) {
+	// Главному код приглашения нужен всегда, а не только в час регистрации:
+	// именно его он диктует родным. Приложение хранит то, что пришло в ответе,
+	// поэтому не пришли мы код при входе — оно затёрло бы сохранённый пустой
+	// строкой, и человек остался бы без кода навсегда, не имея способа его
+	// узнать.
+	//
+	// Клиенту код не отдаём: он ему не нужен, а раздавать доступ в семью
+	// решает не он.
+	if joinCode == "" && user.Role == domain.RoleOwner {
+		family, err := h.repo.Family(r.Context(), user.FamilyID)
+		if err != nil {
+			h.writeDomainError(w, err)
+			return
+		}
+		joinCode = family.JoinCode
+	}
+
 	token, expiresAt, err := auth.IssueToken(h.cfg.JWTSecret, user, h.cfg.TokenTTL)
 	if err != nil {
 		h.writeDomainError(w, err)
@@ -295,7 +332,7 @@ func (h *Handler) linkFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	joinCode := strings.ToUpper(strings.TrimSpace(req.JoinCode))
+	joinCode := auth.NormalizeJoinCode(req.JoinCode)
 	if joinCode == "" {
 		writeError(w, http.StatusBadRequest, "joinCode is required")
 		return
@@ -309,5 +346,5 @@ func (h *Handler) linkFamily(w http.ResponseWriter, r *http.Request) {
 
 	// Семья сменилась, а в токене записана прежняя — выдаём новый, иначе
 	// следующий запрос ушёл бы не в ту семью.
-	h.respondWithSession(w, user, "")
+	h.respondWithSession(w, r, user, "")
 }

@@ -45,7 +45,7 @@ func (r *Repository) CreateFamilyWithOwnerAndRecovery(ctx context.Context, famil
 	}
 
 	user, err := insertUserWithRecovery(ctx, tx, familyID, login, name, passwordHash,
-		domain.RoleOwner, domain.StatusActive, recoveryHash)
+		domain.RoleOwner, domain.StatusActive, recoveryHash, "")
 	if err != nil {
 		return domain.User{}, err
 	}
@@ -79,14 +79,23 @@ func (r *Repository) LinkToFamily(ctx context.Context, userID, joinCode string) 
 		return domain.User{}, fmt.Errorf("repository link current family: %w", err)
 	}
 
-	var targetFamilyID string
-	if err := tx.QueryRow(ctx,
-		`SELECT id FROM families WHERE join_code = $1`, joinCode,
-	).Scan(&targetFamilyID); err != nil {
+	// Код может быть двух видов, и человек не обязан знать, какой ему дали.
+	// Код счёта закрепляет за одним делом, общий код семьи пускает ко всему.
+	// Ищем сначала среди счетов: это самый частый случай.
+	var targetFamilyID, targetAccountID string
+	err = tx.QueryRow(ctx,
+		`SELECT family_id, id FROM accounts WHERE join_code = $1`, joinCode,
+	).Scan(&targetFamilyID, &targetAccountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx,
+			`SELECT id, '' FROM families WHERE join_code = $1`, joinCode,
+		).Scan(&targetFamilyID, &targetAccountID)
+	}
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.User{}, domain.ErrNotFound
 		}
-		return domain.User{}, fmt.Errorf("repository link target family: %w", err)
+		return domain.User{}, fmt.Errorf("repository link target: %w", err)
 	}
 
 	if targetFamilyID == currentFamilyID {
@@ -108,11 +117,14 @@ func (r *Repository) LinkToFamily(ctx context.Context, userID, joinCode string) 
 
 	var user domain.User
 	if err := tx.QueryRow(ctx,
-		`UPDATE users SET family_id = $1, role = 'member', status = 'pending' WHERE id = $2
-		 RETURNING id, family_id, login, name, role, status, created_at`,
-		targetFamilyID, userID,
+		`UPDATE users SET family_id = $1, role = 'member', status = 'pending',
+		        account_id = $3
+		  WHERE id = $2
+		 RETURNING id, family_id, login, name, role, status, created_at,
+		           coalesce(account_id, '')`,
+		targetFamilyID, userID, nullIfEmpty(targetAccountID),
 	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name,
-		&user.Role, &user.Status, &user.CreatedAt); err != nil {
+		&user.Role, &user.Status, &user.CreatedAt, &user.AccountID); err != nil {
 		return domain.User{}, fmt.Errorf("repository link move user: %w", err)
 	}
 
@@ -148,16 +160,18 @@ type querier interface {
 }
 
 func insertUser(ctx context.Context, q querier, familyID, login, name, passwordHash string, role domain.Role, status domain.Status) (domain.User, error) {
-	return insertUserWithRecovery(ctx, q, familyID, login, name, passwordHash, role, status, "")
+	return insertUserWithRecovery(ctx, q, familyID, login, name, passwordHash, role, status, "", "")
 }
 
-func insertUserWithRecovery(ctx context.Context, q querier, familyID, login, name, passwordHash string, role domain.Role, status domain.Status, recoveryHash string) (domain.User, error) {
-	user := domain.User{FamilyID: familyID, Login: login, Name: name, Role: role}
+func insertUserWithRecovery(ctx context.Context, q querier, familyID, login, name, passwordHash string, role domain.Role, status domain.Status, recoveryHash, accountID string) (domain.User, error) {
+	user := domain.User{FamilyID: familyID, Login: login, Name: name, Role: role, AccountID: accountID}
 	err := q.QueryRow(ctx,
-		`INSERT INTO users (family_id, login, name, password_hash, role, status, recovery_code_hash)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO users (family_id, login, name, password_hash, role, status,
+		                    recovery_code_hash, account_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 RETURNING id, status, created_at`,
-		familyID, login, name, passwordHash, role, status, nullIfEmpty(recoveryHash),
+		familyID, login, name, passwordHash, role, status,
+		nullIfEmpty(recoveryHash), nullIfEmpty(accountID),
 	).Scan(&user.ID, &user.Status, &user.CreatedAt)
 
 	if isUniqueViolation(err) {
@@ -178,11 +192,12 @@ func (r *Repository) UserByLogin(ctx context.Context, login string) (domain.User
 	var user domain.User
 	var passwordHash string
 	err := r.pool.QueryRow(ctx,
-		`SELECT id, family_id, login, name, password_hash, role, status, created_at
+		`SELECT id, family_id, login, name, password_hash, role, status, created_at,
+		        token_version, coalesce(account_id, '')
 		   FROM users WHERE login = $1`,
 		login,
 	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name, &passwordHash,
-		&user.Role, &user.Status, &user.CreatedAt)
+		&user.Role, &user.Status, &user.CreatedAt, &user.TokenVersion, &user.AccountID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, "", domain.ErrNotFound
 	}
@@ -195,10 +210,12 @@ func (r *Repository) UserByLogin(ctx context.Context, login string) (domain.User
 func (r *Repository) UserByID(ctx context.Context, id string) (domain.User, error) {
 	var user domain.User
 	err := r.pool.QueryRow(ctx,
-		`SELECT id, family_id, login, name, role, status, created_at
+		`SELECT id, family_id, login, name, role, status, created_at, token_version,
+		        coalesce(account_id, '')
 		   FROM users WHERE id = $1`,
 		id,
-	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name, &user.Role, &user.Status, &user.CreatedAt)
+	).Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name, &user.Role, &user.Status,
+		&user.CreatedAt, &user.TokenVersion, &user.AccountID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, domain.ErrNotFound
 	}
@@ -485,7 +502,9 @@ func scanUsers(rows userRows) ([]domain.User, error) {
 // его главный.
 func (r *Repository) SetPassword(ctx context.Context, userID, passwordHash string) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE users SET password_hash = $2 WHERE id = $1`, userID, passwordHash)
+		`UPDATE users SET password_hash = $2, token_version = token_version + 1
+		  WHERE id = $1`,
+		userID, passwordHash)
 	if err != nil {
 		return fmt.Errorf("repository set password: %w", err)
 	}
@@ -499,7 +518,7 @@ func (r *Repository) SetPassword(ctx context.Context, userID, passwordHash strin
 // забытый пароль иначе некому: почты у клиента может и не быть.
 func (r *Repository) SetMemberPassword(ctx context.Context, familyID, userID, passwordHash string) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE users SET password_hash = $3
+		`UPDATE users SET password_hash = $3, token_version = token_version + 1
 		  WHERE id = $1 AND family_id = $2 AND role <> 'owner'`,
 		userID, familyID, passwordHash)
 	if err != nil {
@@ -559,17 +578,49 @@ func (r *Repository) Attachments(ctx context.Context, familyID string) ([]domain
 // вход, а здесь человек исчезает из семьи целиком.
 //
 // Главного удалить нельзя: семья осталась бы без того, кто ею управляет.
-func (r *Repository) RemoveMember(ctx context.Context, familyID, userID string) error {
-	tag, err := r.pool.Exec(ctx,
+// RemoveMember убирает участника и возвращает ключи всех файлов, которые за ним
+// числились. Строки из sync_files и attachments уносит каскад по внешнему ключу,
+// но содержимое лежит на диске, и о нём база не знает: не удали его вызывающий —
+// место останется занятым навсегда, причём невидимо, потому что считается оно по
+// базе, где записей уже нет.
+//
+// Ключи собираются в той же транзакции, что и удаление: возьми мы их раньше,
+// между выборкой и удалением участник успел бы выложить ещё один файл, и тот
+// остался бы на диске сиротой.
+func (r *Repository) RemoveMember(ctx context.Context, familyID, userID string) ([]string, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("repository remove member: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	rows, err := tx.Query(ctx,
+		`SELECT storage_key FROM sync_files WHERE user_id = $1 AND family_id = $2
+		 UNION ALL
+		 SELECT storage_key FROM attachments WHERE user_id = $1 AND family_id = $2`,
+		userID, familyID)
+	if err != nil {
+		return nil, fmt.Errorf("repository remove member files: %w", err)
+	}
+	storageKeys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("repository remove member files: %w", err)
+	}
+
+	tag, err := tx.Exec(ctx,
 		`DELETE FROM users WHERE id = $1 AND family_id = $2 AND role <> 'owner'`,
 		userID, familyID)
 	if err != nil {
-		return fmt.Errorf("repository remove member: %w", err)
+		return nil, fmt.Errorf("repository remove member: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return domain.ErrNotFound
+		return nil, domain.ErrNotFound
 	}
-	return nil
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("repository remove member commit: %w", err)
+	}
+	return storageKeys, nil
 }
 
 // RecoveryHashFor отдаёт хеш кода восстановления. Пустая строка означает, что
@@ -596,7 +647,9 @@ func (r *Repository) RecoveryHashFor(ctx context.Context, login string) (string,
 // транзакцией: прежний код одноразовый, иначе он оставался бы вечным ключом.
 func (r *Repository) ReplaceRecoveryCode(ctx context.Context, userID, passwordHash, recoveryHash string) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE users SET password_hash = $2, recovery_code_hash = $3 WHERE id = $1`,
+		`UPDATE users SET password_hash = $2, recovery_code_hash = $3,
+		        token_version = token_version + 1
+		  WHERE id = $1`,
 		userID, passwordHash, nullIfEmpty(recoveryHash))
 	if err != nil {
 		return fmt.Errorf("repository replace recovery code: %w", err)

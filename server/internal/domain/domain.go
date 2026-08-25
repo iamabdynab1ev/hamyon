@@ -37,6 +37,33 @@ type User struct {
 	Role      Role      `json:"role"`
 	Status    Status    `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
+
+	// AccountID — счёт бизнеса, за которым закреплён работник. Пусто у
+	// руководителя и у того, кого позвали общим кодом семьи: они видят все
+	// дела, а не одно.
+	AccountID string `json:"accountId,omitempty"`
+
+	// TokenVersion — поколение токенов этого человека. Смена пароля его
+	// увеличивает, и токены прежнего поколения перестают приниматься: пароль
+	// меняют в том числе потому, что до устройства кто-то добрался, и старый
+	// доступ должен оборваться. Приложению это знать незачем, наружу не отдаём.
+	TokenVersion int `json:"-"`
+}
+
+// Account — счёт бизнеса. У каждого свой код приглашения: работник вводит его
+// при регистрации и оказывается закреплён за этим счётом, а не за семьёй
+// вообще. Сколько дел у руководителя — столько счетов и столько кодов.
+//
+// Подсчета, которые работник заводит внутри своего счёта, сюда не попадают:
+// они живут в приложении и складываются в общий счёт там же. Здесь только
+// главные счета — те, у которых есть код.
+type Account struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+
+	// JoinCode отдаётся только руководителю: это ключ от его бизнеса.
+	JoinCode  string    `json:"joinCode,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // SyncFile описывает выложенный устройством файл изменений или резервную копию.
@@ -67,6 +94,8 @@ var (
 	ErrHasOwnMembers = errors.New("cannot join while others follow you")
 	// ErrPendingApproval — доступ ещё не подтверждён главным.
 	ErrPendingApproval = errors.New("waiting for approval")
+	// ErrAccountExists — счёт с таким идентификатором в семье уже заведён.
+	ErrAccountExists = errors.New("account already exists")
 )
 
 // Attachment — файл, прикреплённый к операции. PublicKey попадает в ссылку,

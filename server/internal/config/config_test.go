@@ -7,8 +7,31 @@ import (
 
 const goodSecret = "secret-that-is-at-least-32-bytes-long"
 
+// configEnv — все переменные, которые читает Load. Держим списком, потому что
+// проверка обязана начинать с чистого окружения: у того, кто перед запуском
+// подгрузил себе рабочий .env, часть значений иначе просочилась бы в тест, и
+// он падал бы на ровном месте — на машине разработчика падал, в CI проходил.
+var configEnv = []string{
+	"HTTP_ADDR",
+	"DATABASE_URL",
+	"MIGRATIONS_DIR",
+	"STORAGE_DIR",
+	"JWT_SECRET",
+	"CORS_ORIGINS",
+	"PUBLIC_URL",
+	"TRUST_PROXY_HEADERS",
+	"GOOGLE_CLIENT_IDS",
+	"MAX_FAMILY_STORAGE_MB",
+	"TOKEN_TTL_HOURS",
+}
+
 func setEnv(t *testing.T, values map[string]string) {
 	t.Helper()
+	// t.Setenv сам вернёт прежние значения после проверки, поэтому чистим через
+	// него же, а не через os.Unsetenv.
+	for _, key := range configEnv {
+		t.Setenv(key, "")
+	}
 	for key, value := range values {
 		t.Setenv(key, value)
 	}

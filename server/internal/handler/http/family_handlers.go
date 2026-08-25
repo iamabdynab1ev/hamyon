@@ -130,10 +130,24 @@ func (h *Handler) removeMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.RemoveMember(r.Context(), identity.FamilyID,
-		chi.URLParam(r, "userID")); err != nil {
+	storageKeys, err := h.repo.RemoveMember(r.Context(), identity.FamilyID,
+		chi.URLParam(r, "userID"))
+	if err != nil {
 		h.writeDomainError(w, err)
 		return
 	}
+
+	// Записи из базы уже ушли, и место по подсчёту освободилось. Убираем
+	// содержимое с диска, иначе оно осталось бы там навсегда: ссылок на него
+	// больше нет ни у кого. Ошибку записываем, но участнику не возвращаем —
+	// с точки зрения семьи человек убран, а недоудалённый файл это забота
+	// хозяина сервера, а не повод считать действие несостоявшимся.
+	for _, storageKey := range storageKeys {
+		if err := h.store.Remove(storageKey); err != nil {
+			h.log.Error("remove file of deleted member",
+				"storageKey", storageKey, "error", err)
+		}
+	}
+
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -1,0 +1,138 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"hamyon/internal/domain"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// CreateAccount заводит счёт бизнеса. Идентификатор приходит из приложения —
+// это walletPk счёта в его базе: свой сервер не выдумывает, иначе стороны
+// говорили бы об одном счёте разными именами.
+func (r *Repository) CreateAccount(ctx context.Context, familyID, id, name, joinCode string) (domain.Account, error) {
+	account := domain.Account{ID: id, Name: name, JoinCode: joinCode}
+	err := r.pool.QueryRow(ctx,
+		`INSERT INTO accounts (family_id, id, name, join_code)
+		 VALUES ($1, $2, $3, $4)
+		 RETURNING created_at`,
+		familyID, id, name, joinCode,
+	).Scan(&account.CreatedAt)
+
+	// Приложение повторяет запрос, когда связь оборвалась на полпути, и
+	// повтором заводить второй счёт с тем же именем нельзя. Отличаем это от
+	// настоящей ошибки: счёт уже есть, и вызывающий отдаст existing.
+	if isUniqueViolation(err) {
+		return domain.Account{}, domain.ErrAccountExists
+	}
+	if err != nil {
+		return domain.Account{}, fmt.Errorf("repository create account: %w", err)
+	}
+	return account, nil
+}
+
+func (r *Repository) Accounts(ctx context.Context, familyID string) ([]domain.Account, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, name, join_code, created_at FROM accounts
+		  WHERE family_id = $1 ORDER BY created_at`,
+		familyID)
+	if err != nil {
+		return nil, fmt.Errorf("repository accounts: %w", err)
+	}
+	accounts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[domain.Account])
+	if err != nil {
+		return nil, fmt.Errorf("repository accounts: %w", err)
+	}
+	return accounts, nil
+}
+
+func (r *Repository) Account(ctx context.Context, familyID, id string) (domain.Account, error) {
+	var account domain.Account
+	err := r.pool.QueryRow(ctx,
+		`SELECT id, name, join_code, created_at FROM accounts
+		  WHERE family_id = $1 AND id = $2`,
+		familyID, id,
+	).Scan(&account.ID, &account.Name, &account.JoinCode, &account.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Account{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Account{}, fmt.Errorf("repository account: %w", err)
+	}
+	return account, nil
+}
+
+// RenameAccount держит название счёта на сервере в согласии с приложением:
+// работник видит имя своего дела ещё до того, как к нему приедут файлы.
+func (r *Repository) RenameAccount(ctx context.Context, familyID, id, name string) error {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE accounts SET name = $3 WHERE family_id = $1 AND id = $2`,
+		familyID, id, name)
+	if err != nil {
+		return fmt.Errorf("repository rename account: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// ReplaceAccountCode выдаёт счёту новый код приглашения. Нужен, когда прежний
+// разошёлся дальше, чем следовало: уже работающих он не трогает, а прийти по
+// старому больше нельзя.
+func (r *Repository) ReplaceAccountCode(ctx context.Context, familyID, id, joinCode string) (domain.Account, error) {
+	var account domain.Account
+	err := r.pool.QueryRow(ctx,
+		`UPDATE accounts SET join_code = $3
+		  WHERE family_id = $1 AND id = $2
+		 RETURNING id, name, join_code, created_at`,
+		familyID, id, joinCode,
+	).Scan(&account.ID, &account.Name, &account.JoinCode, &account.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Account{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Account{}, fmt.Errorf("repository replace account code: %w", err)
+	}
+	return account, nil
+}
+
+// DeleteAccount убирает счёт. Работники, закреплённые за ним, остаются в семье,
+// но без счёта: внешний ключ снимает привязку. Выгонять человека из-за закрытого
+// дела нельзя — руководитель может дать ему другое.
+func (r *Repository) DeleteAccount(ctx context.Context, familyID, id string) error {
+	tag, err := r.pool.Exec(ctx,
+		`DELETE FROM accounts WHERE family_id = $1 AND id = $2`, familyID, id)
+	if err != nil {
+		return fmt.Errorf("repository delete account: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// JoinAccount заводит работника сразу закреплённым за счётом, чей код он ввёл.
+// Тем же запросом, что и поиск счёта: между поиском и вставкой руководитель мог
+// сменить код, и человек попал бы в дело, доступ к которому уже отозвали.
+func (r *Repository) JoinAccount(ctx context.Context, joinCode, login, name, passwordHash string) (domain.User, error) {
+	var familyID, accountID string
+	err := r.pool.QueryRow(ctx,
+		`SELECT family_id, id FROM accounts WHERE join_code = $1`, joinCode,
+	).Scan(&familyID, &accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("repository join account lookup: %w", err)
+	}
+
+	// Счёт проставляется той же вставкой, что заводит человека: отдельным
+	// обновлением он при сбое остался бы в семье без счёта — то есть видел бы
+	// всё, хотя звали его в одно дело.
+	return insertUserWithRecovery(ctx, r.pool, familyID, login, name, passwordHash,
+		domain.RoleMember, domain.StatusPending, "", accountID)
+}

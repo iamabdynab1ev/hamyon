@@ -29,11 +29,17 @@ func TestSaveOpenRemove(t *testing.T) {
 		t.Fatalf("wrote %d bytes, want 5", written)
 	}
 
-	body, err := store.Open(key)
+	body, size, err := store.Open(key)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	defer body.Close()
+
+	// Размер берётся с диска: именно он уходит в заголовок ответа, и разойдись
+	// он с настоящим — скачивание оборвалось бы на середине.
+	if size != 5 {
+		t.Fatalf("Open вернул размер %d, want 5", size)
+	}
 
 	content := make([]byte, 5)
 	if _, err := body.Read(content); err != nil {
@@ -46,7 +52,7 @@ func TestSaveOpenRemove(t *testing.T) {
 	if err := store.Remove(key); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	if _, err := store.Open(key); err == nil {
+	if _, _, err := store.Open(key); err == nil {
 		t.Fatal("file opened after it was removed")
 	}
 	// Повторное удаление уже удалённого файла — обычное дело при повторе

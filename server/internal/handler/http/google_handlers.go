@@ -68,7 +68,7 @@ func (h *Handler) googleSignIn(w http.ResponseWriter, r *http.Request) {
 			joinCode = family.JoinCode
 		}
 	}
-	h.respondWithSession(w, user, joinCode)
+	h.respondWithSession(w, r, user, joinCode)
 }
 
 func (h *Handler) findOrCreateGoogleUser(r *http.Request, identity auth.GoogleIdentity, rawJoinCode string) (domain.User, error) {

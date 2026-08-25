@@ -41,10 +41,47 @@ func newLimiter(burst int, window time.Duration) *limiter {
 
 // allow отмечает попытку и говорит, укладывается ли она в лимит.
 func (l *limiter) allow(key string) bool {
-	now := time.Now()
-
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
+	current := l.drainedLocked(key, time.Now())
+	if current.level+1 > l.burst {
+		return false
+	}
+	current.level++
+	return true
+}
+
+// exceeded говорит, исчерпан ли лимит, но саму попытку не засчитывает. Нужен
+// там, где считать надо не обращения, а неудачи: у входа по паролю попытку
+// отмечает record, и только когда пароль не подошёл.
+func (l *limiter) exceeded(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.drainedLocked(key, time.Now()).level+1 > l.burst
+}
+
+// record засчитывает неудачную попытку.
+func (l *limiter) record(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.drainedLocked(key, time.Now()).level++
+}
+
+// forget обнуляет счёт. Вызывается, когда пароль подошёл: человек доказал, что
+// он свой, и накопленные до этого промахи — чужие, а не его.
+func (l *limiter) forget(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	delete(l.buckets, key)
+}
+
+// drainedLocked достаёт ведро и опускает его на столько, сколько утекло со
+// времени прошлого обращения. Вызывается под замком.
+func (l *limiter) drainedLocked(key string, now time.Time) *bucket {
 	l.sweepLocked(now)
 
 	current, known := l.buckets[key]
@@ -59,12 +96,7 @@ func (l *limiter) allow(key string) bool {
 		current.level = 0
 	}
 	current.seen = now
-
-	if current.level+1 > l.burst {
-		return false
-	}
-	current.level++
-	return true
+	return current
 }
 
 // sweepLocked выбрасывает вёдра, которые давно опустели: иначе карта росла бы с

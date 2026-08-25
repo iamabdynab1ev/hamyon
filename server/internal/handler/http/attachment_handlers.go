@@ -4,11 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"hamyon/internal/auth"
@@ -55,6 +53,13 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	attachment, err := h.repo.CreateAttachment(r.Context(), identity.FamilyID,
 		identity.UserID, publicKey, name, mimeTypeFor(name), storageKey, size)
 	if err != nil {
+		// Содержимое уже на диске, а записи о нём не будет: без неё файл никто
+		// не откроет и не удалит, а место он занимать продолжит — причём
+		// незаметно, потому что занятое считается по базе. Убираем сразу.
+		if removeErr := h.store.Remove(storageKey); removeErr != nil {
+			h.log.Error("remove orphaned attachment",
+				"storageKey", storageKey, "error", removeErr)
+		}
 		h.writeDomainError(w, err)
 		return
 	}
@@ -77,7 +82,7 @@ func (h *Handler) downloadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := h.store.Open(storageKey)
+	body, _, err := h.store.Open(storageKey)
 	if err != nil {
 		h.writeDomainError(w, err)
 		return
@@ -94,10 +99,12 @@ func (h *Handler) downloadAttachment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
-	w.Header().Set("Content-Length", strconv.FormatInt(attachment.SizeBytes, 10))
-	if _, err := io.Copy(w, body); err != nil {
-		h.log.Error("send attachment", "key", attachment.PublicKey, "error", err)
-	}
+
+	// Длину ставит ServeContent по настоящему файлу, а не по записи в базе:
+	// разойдись они, браузер ждал бы байты, которых нет. Заодно он отвечает на
+	// докачку с середины — по этой ссылке открывают фотографии и PDF.
+	// Имя передаём пустым, чтобы он не переопределил уже выставленный тип.
+	http.ServeContent(w, r, "", attachment.CreatedAt, body)
 }
 
 // attachmentURL собирает ссылку из заданного настройкой адреса сервера.

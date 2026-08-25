@@ -1,0 +1,167 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"hamyon/internal/domain"
+)
+
+// Счёт бизнеса выдаёт свой код приглашения, и работник, пришедший по нему,
+// оказывается закреплён за этим делом сразу — а не за семьёй вообще.
+func TestJoinByAccountCodeBindsPersonToBusiness(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	boss := makeFamily(t, repo, "1")
+
+	shop, err := repo.CreateAccount(ctx, boss.FamilyID, "wallet-shop", "Магазин", "SHOPCODE")
+	if err != nil {
+		t.Fatalf("создать счёт: %v", err)
+	}
+	cafe, err := repo.CreateAccount(ctx, boss.FamilyID, "wallet-cafe", "Кафе", "CAFECODE")
+	if err != nil {
+		t.Fatalf("создать счёт: %v", err)
+	}
+
+	seller, err := repo.JoinAccount(ctx, "SHOPCODE", "seller", "Далер", "hash")
+	if err != nil {
+		t.Fatalf("прийти по коду счёта: %v", err)
+	}
+	if seller.AccountID != shop.ID {
+		t.Fatalf("работник закреплён за %q, ждали %q", seller.AccountID, shop.ID)
+	}
+	if seller.FamilyID != boss.FamilyID {
+		t.Fatal("работник попал не в ту семью")
+	}
+	// Подтверждение руководителя остаётся: код даёт дело, а доступ открывает он.
+	if seller.Status != domain.StatusPending {
+		t.Fatalf("работник получил статус %q, ждали ожидание подтверждения", seller.Status)
+	}
+
+	// Счёт доезжает и до чтения человека, иначе приложение не узнает, в каком
+	// деле работать.
+	stored, err := repo.UserByID(ctx, seller.ID)
+	if err != nil {
+		t.Fatalf("прочитать работника: %v", err)
+	}
+	if stored.AccountID != shop.ID {
+		t.Fatalf("прочитанный работник закреплён за %q, ждали %q", stored.AccountID, shop.ID)
+	}
+
+	// Второй код ведёт в другое дело — коды не перепутаны.
+	cook, err := repo.JoinAccount(ctx, "CAFECODE", "cook", "Азиз", "hash")
+	if err != nil {
+		t.Fatalf("прийти по коду второго счёта: %v", err)
+	}
+	if cook.AccountID != cafe.ID {
+		t.Fatalf("второй работник закреплён за %q, ждали %q", cook.AccountID, cafe.ID)
+	}
+
+	// У руководителя счёта нет: он видит все дела, а не одно.
+	storedBoss, err := repo.UserByID(ctx, boss.ID)
+	if err != nil {
+		t.Fatalf("прочитать руководителя: %v", err)
+	}
+	if storedBoss.AccountID != "" {
+		t.Fatalf("руководитель оказался закреплён за счётом %q", storedBoss.AccountID)
+	}
+
+	// Несуществующий код не пускает никуда.
+	if _, err := repo.JoinAccount(ctx, "NETAKOGO", "nobody", "Никто", "hash"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("по выдуманному коду пустили: %v", err)
+	}
+}
+
+// Одинаковый walletPk у счёта по умолчанию есть в каждой установке приложения,
+// поэтому счета разных семей обязаны уживаться под одним идентификатором.
+func TestSameAccountIdInDifferentFamilies(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	first := makeFamily(t, repo, "1")
+	second := makeFamily(t, repo, "2")
+
+	if _, err := repo.CreateAccount(ctx, first.FamilyID, "0", "Дело первого", "CODEONE"); err != nil {
+		t.Fatalf("счёт первой семьи: %v", err)
+	}
+	if _, err := repo.CreateAccount(ctx, second.FamilyID, "0", "Дело второго", "CODETWO"); err != nil {
+		t.Fatalf("счёт второй семьи с тем же id: %v", err)
+	}
+
+	// А внутри одной семьи тот же счёт повторно не заводится: приложение
+	// повторяет запрос при оборванной связи, и второе дело от этого возникнуть
+	// не должно.
+	_, err := repo.CreateAccount(ctx, first.FamilyID, "0", "Оно же снова", "CODETHREE")
+	if !errors.Is(err, domain.ErrAccountExists) {
+		t.Fatalf("повтор завёл второй счёт: %v", err)
+	}
+}
+
+// Закрытие дела не должно выгонять человека из семьи: руководитель может дать
+// ему другое.
+func TestClosingAccountKeepsThePerson(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	boss := makeFamily(t, repo, "1")
+	if _, err := repo.CreateAccount(ctx, boss.FamilyID, "wallet-shop", "Магазин", "SHOPCODE"); err != nil {
+		t.Fatalf("создать счёт: %v", err)
+	}
+	seller, err := repo.JoinAccount(ctx, "SHOPCODE", "seller", "Далер", "hash")
+	if err != nil {
+		t.Fatalf("прийти по коду: %v", err)
+	}
+
+	if err := repo.DeleteAccount(ctx, boss.FamilyID, "wallet-shop"); err != nil {
+		t.Fatalf("закрыть счёт: %v", err)
+	}
+
+	stored, err := repo.UserByID(ctx, seller.ID)
+	if err != nil {
+		t.Fatalf("работник исчез вместе с делом: %v", err)
+	}
+	if stored.AccountID != "" {
+		t.Fatalf("у работника остался закрытый счёт %q", stored.AccountID)
+	}
+}
+
+// Утёкший код меняется, и прежний перестаёт работать, а уже пришедшие остаются.
+func TestReplacedAccountCodeStopsTheOldOne(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	boss := makeFamily(t, repo, "1")
+	if _, err := repo.CreateAccount(ctx, boss.FamilyID, "wallet-shop", "Магазин", "SHOPCODE"); err != nil {
+		t.Fatalf("создать счёт: %v", err)
+	}
+	early, err := repo.JoinAccount(ctx, "SHOPCODE", "early", "Далер", "hash")
+	if err != nil {
+		t.Fatalf("прийти по коду: %v", err)
+	}
+
+	fresh, err := repo.ReplaceAccountCode(ctx, boss.FamilyID, "wallet-shop", "NEWCODE1")
+	if err != nil {
+		t.Fatalf("сменить код: %v", err)
+	}
+	if fresh.JoinCode != "NEWCODE1" {
+		t.Fatalf("код не сменился: %q", fresh.JoinCode)
+	}
+
+	if _, err := repo.JoinAccount(ctx, "SHOPCODE", "late", "Опоздавший", "hash"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("по прежнему коду всё ещё пускают: %v", err)
+	}
+	if _, err := repo.JoinAccount(ctx, "NEWCODE1", "late", "Опоздавший", "hash"); err != nil {
+		t.Fatalf("по новому коду не пускают: %v", err)
+	}
+
+	// Пришедший раньше остался при своём деле.
+	stored, err := repo.UserByID(ctx, early.ID)
+	if err != nil {
+		t.Fatalf("прочитать работника: %v", err)
+	}
+	if stored.AccountID != "wallet-shop" {
+		t.Fatal("смена кода оторвала работника от его дела")
+	}
+}

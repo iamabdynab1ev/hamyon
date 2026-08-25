@@ -127,12 +127,17 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
 
       if (joinCode.trim().isEmpty) {
         // Без кода человек заводит себя сам и становится главным у себя.
-        await FamilyServer.registerFamily(
+        final FamilySession session = await FamilyServer.registerFamily(
             serverUrl: serverUrl,
             familyName: name,
             login: login,
             name: name,
             password: password);
+        // Код показываем сразу и один раз: узнать его потом неоткуда, на
+        // сервере лежит только хеш.
+        if (mounted && session.recoveryCode.isNotEmpty) {
+          await showRecoveryCode(context, session.recoveryCode);
+        }
         widget.onSignedIn();
         return;
       }
@@ -196,6 +201,79 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
         if (mounted && confirmed == true) popRoute(context, false);
       },
     );
+  }
+
+  // Возврат доступа по коду восстановления. Клиенту сюда не надо: ему пароль
+  // задаёт тот, кто его пригласил, и об этом здесь сказано.
+  Future<void> recover() async {
+    String recoveryLogin = login;
+    String recoveryCode = "";
+    String freshPassword = "";
+
+    final dynamic confirmed = await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "recover-access".tr(),
+        subtitle: "recover-access-description".tr(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextInput(
+              labelText: "login-placeholder".tr(),
+              initialValue: recoveryLogin,
+              onChanged: (value) => recoveryLogin = value,
+              icon: Icons.alternate_email_rounded,
+            ),
+            const SizedBox(height: 10),
+            TextInput(
+              labelText: "recovery-code".tr(),
+              onChanged: (value) => recoveryCode = value,
+              icon: Icons.vpn_key_outlined,
+            ),
+            const SizedBox(height: 10),
+            TextInput(
+              labelText: "new-password".tr(),
+              onChanged: (value) => freshPassword = value,
+              obscureText: true,
+              icon: Icons.lock_reset_rounded,
+            ),
+            const SizedBox(height: 10),
+            TextFont(
+              text: "clients-have-no-recovery-code".tr(),
+              fontSize: 13,
+              maxLines: 3,
+              textColor: getColor(context, "textLight"),
+            ),
+            const SizedBox(height: 15),
+            Button(
+              label: "recover-access".tr(),
+              onTap: () => popRoute(context, true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || recoveryCode.trim().isEmpty) return;
+
+    setState(() => isBusy = true);
+    try {
+      final FamilySession session = await FamilyServer.recoverAccess(
+        serverUrl: serverUrl,
+        login: recoveryLogin,
+        recoveryCode: recoveryCode,
+        newPassword: freshPassword,
+      );
+      // Прежний код больше не работает — показываем новый, иначе человек
+      // останется без пути назад во второй раз.
+      if (mounted && session.recoveryCode.isNotEmpty) {
+        await showRecoveryCode(context, session.recoveryCode);
+      }
+      widget.onSignedIn();
+    } catch (error) {
+      showError(error);
+    } finally {
+      if (mounted) setState(() => isBusy = false);
+    }
   }
 
   Future<void> signInWithGoogle(String idToken) async {
@@ -326,6 +404,17 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
                 : (isRegistering ? "register".tr() : "login".tr()),
             onTap: isBusy ? () {} : submit,
           ),
+          if (isRegistering == false)
+            Center(
+              child: TextButton(
+                onPressed: isBusy ? null : recover,
+                child: TextFont(
+                  text: "forgot-password".tr(),
+                  fontSize: 13,
+                  textColor: getColor(context, "textLight"),
+                ),
+              ),
+            ),
           if (googleAvailable) ...[
             const SizedBox(height: 20),
             Center(
@@ -1042,4 +1131,40 @@ class WelcomeSignInPage extends StatelessWidget {
       ),
     );
   }
+}
+
+
+// Показывает код восстановления так, чтобы его нельзя было пролистать не
+// заметив: другого случая увидеть его не будет.
+Future<void> showRecoveryCode(BuildContext context, String code) async {
+  await openPopup(
+    context,
+    icon: appStateSettings["outlinedIcons"]
+        ? Icons.vpn_key_outlined
+        : Icons.vpn_key_rounded,
+    title: "recovery-code".tr(),
+    description: "recovery-code-description".tr(),
+    descriptionWidget: Padding(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 12),
+      child: SelectableText(
+        code,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 1.5,
+        ),
+      ),
+    ),
+    onSubmitLabel: "copy".tr(),
+    onSubmit: () {
+      Clipboard.setData(ClipboardData(text: code));
+      openSnackbar(SnackbarMessage(
+        title: "copied".tr(),
+        icon: Icons.check_rounded,
+      ));
+    },
+    onCancelLabel: "ok".tr(),
+    onCancel: () => popRoute(context),
+  );
 }

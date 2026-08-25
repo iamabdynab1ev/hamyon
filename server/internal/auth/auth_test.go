@@ -165,3 +165,47 @@ func TestNormalizeLogin(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateRecoveryCode(t *testing.T) {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+	seen := make(map[string]bool, 100)
+	for i := 0; i < 100; i++ {
+		code, err := GenerateRecoveryCode()
+		if err != nil {
+			t.Fatalf("generate: %v", err)
+		}
+		// Четыре части по шесть символов: так его проще списать без ошибок.
+		parts := strings.Split(code, "-")
+		if len(parts) != 4 {
+			t.Fatalf("code %q is not split into four parts", code)
+		}
+		for _, part := range parts {
+			if len(part) != 6 {
+				t.Fatalf("part %q of %q has length %d, want 6", part, code, len(part))
+			}
+			for _, symbol := range part {
+				if !strings.ContainsRune(alphabet, symbol) {
+					t.Fatalf("code %q contains %q, which is easy to misread", code, symbol)
+				}
+			}
+		}
+		if seen[code] {
+			t.Fatalf("code %q was generated twice out of 100", code)
+		}
+		seen[code] = true
+	}
+}
+
+func TestNormalizeRecoveryCode(t *testing.T) {
+	// Человек мог списать код строчными или с пробелами — это тот же код.
+	for raw, want := range map[string]string{
+		"abcdef-ghjklm-npqrst-uvwxyz":       "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+		"  ABCDEF-GHJKLM-NPQRST-UVWXYZ  ":   "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+		"ABCDEF - GHJKLM - NPQRST - UVWXYZ": "ABCDEF-GHJKLM-NPQRST-UVWXYZ",
+	} {
+		if got := NormalizeRecoveryCode(raw); got != want {
+			t.Fatalf("NormalizeRecoveryCode(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

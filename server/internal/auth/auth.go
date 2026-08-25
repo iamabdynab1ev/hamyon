@@ -89,6 +89,26 @@ func GenerateJoinCode() (string, error) {
 	return encoder.EncodeToString(raw), nil
 }
 
+// GenerateRecoveryCode делает код, которым главный вернёт себе доступ, если
+// забудет пароль. Длиннее кода приглашения: тот диктуют своим и меняют, а этот
+// человек хранит годами, и подобрать его не должно быть возможно.
+func GenerateRecoveryCode() (string, error) {
+	raw := make([]byte, 15)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("auth generate recovery code: %w", err)
+	}
+	encoder := base32.NewEncoding("ABCDEFGHJKLMNPQRSTUVWXYZ23456789").WithPadding(base32.NoPadding)
+	code := encoder.EncodeToString(raw)
+	// Разбиваем на части: так его проще списать и продиктовать без ошибок.
+	return code[0:6] + "-" + code[6:12] + "-" + code[12:18] + "-" + code[18:24], nil
+}
+
+// NormalizeRecoveryCode приводит введённое к виду, в котором код выдавался:
+// человек мог списать его строчными или потерять дефисы.
+func NormalizeRecoveryCode(code string) string {
+	return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), " ", ""))
+}
+
 func NormalizeLogin(login string) string {
 	return strings.ToLower(strings.TrimSpace(login))
 }

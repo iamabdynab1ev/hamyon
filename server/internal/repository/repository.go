@@ -23,6 +23,12 @@ func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 // CreateFamilyWithOwner заводит семью и её владельца одной транзакцией: семья без
 // владельца никому не нужна, а владелец без семьи не смог бы войти.
 func (r *Repository) CreateFamilyWithOwner(ctx context.Context, familyName, joinCode, login, name, passwordHash string) (domain.User, error) {
+	return r.CreateFamilyWithOwnerAndRecovery(ctx, familyName, joinCode, login, name, passwordHash, "")
+}
+
+// CreateFamilyWithOwnerAndRecovery заводит главного вместе с кодом
+// восстановления: помочь ему забыть пароль больше некому.
+func (r *Repository) CreateFamilyWithOwnerAndRecovery(ctx context.Context, familyName, joinCode, login, name, passwordHash, recoveryHash string) (domain.User, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return domain.User{}, fmt.Errorf("repository create family begin: %w", err)
@@ -38,7 +44,8 @@ func (r *Repository) CreateFamilyWithOwner(ctx context.Context, familyName, join
 		return domain.User{}, fmt.Errorf("repository create family: %w", err)
 	}
 
-	user, err := insertUser(ctx, tx, familyID, login, name, passwordHash, domain.RoleOwner, domain.StatusActive)
+	user, err := insertUserWithRecovery(ctx, tx, familyID, login, name, passwordHash,
+		domain.RoleOwner, domain.StatusActive, recoveryHash)
 	if err != nil {
 		return domain.User{}, err
 	}
@@ -141,12 +148,16 @@ type querier interface {
 }
 
 func insertUser(ctx context.Context, q querier, familyID, login, name, passwordHash string, role domain.Role, status domain.Status) (domain.User, error) {
+	return insertUserWithRecovery(ctx, q, familyID, login, name, passwordHash, role, status, "")
+}
+
+func insertUserWithRecovery(ctx context.Context, q querier, familyID, login, name, passwordHash string, role domain.Role, status domain.Status, recoveryHash string) (domain.User, error) {
 	user := domain.User{FamilyID: familyID, Login: login, Name: name, Role: role}
 	err := q.QueryRow(ctx,
-		`INSERT INTO users (family_id, login, name, password_hash, role, status)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+		`INSERT INTO users (family_id, login, name, password_hash, role, status, recovery_code_hash)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 RETURNING id, status, created_at`,
-		familyID, login, name, passwordHash, role, status,
+		familyID, login, name, passwordHash, role, status, nullIfEmpty(recoveryHash),
 	).Scan(&user.ID, &user.Status, &user.CreatedAt)
 
 	if isUniqueViolation(err) {
@@ -554,6 +565,41 @@ func (r *Repository) RemoveMember(ctx context.Context, familyID, userID string) 
 		userID, familyID)
 	if err != nil {
 		return fmt.Errorf("repository remove member: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// RecoveryHashFor отдаёт хеш кода восстановления. Пустая строка означает, что
+// код человеку не выдавался.
+func (r *Repository) RecoveryHashFor(ctx context.Context, login string) (string, string, error) {
+	var userID string
+	var hash *string
+	err := r.pool.QueryRow(ctx,
+		`SELECT id, recovery_code_hash FROM users WHERE login = $1`, login,
+	).Scan(&userID, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("repository recovery hash: %w", err)
+	}
+	if hash == nil {
+		return userID, "", nil
+	}
+	return userID, *hash, nil
+}
+
+// ReplaceRecoveryCode ставит новый пароль и новый код восстановления одной
+// транзакцией: прежний код одноразовый, иначе он оставался бы вечным ключом.
+func (r *Repository) ReplaceRecoveryCode(ctx context.Context, userID, passwordHash, recoveryHash string) error {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE users SET password_hash = $2, recovery_code_hash = $3 WHERE id = $1`,
+		userID, passwordHash, nullIfEmpty(recoveryHash))
+	if err != nil {
+		return fmt.Errorf("repository replace recovery code: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return domain.ErrNotFound

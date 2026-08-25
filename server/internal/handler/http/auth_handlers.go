@@ -38,6 +38,15 @@ type sessionResponse struct {
 	ExpiresAt string      `json:"expiresAt"`
 	User      domain.User `json:"user"`
 	JoinCode  string      `json:"joinCode,omitempty"`
+	// RecoveryCode отдаётся один раз — при регистрации и после восстановления.
+	// Больше его узнать неоткуда: в базе лежит только хеш.
+	RecoveryCode string `json:"recoveryCode,omitempty"`
+}
+
+type recoverRequest struct {
+	Login        string `json:"login"`
+	RecoveryCode string `json:"recoveryCode"`
+	NewPassword  string `json:"newPassword"`
 }
 
 func (h *Handler) registerFamily(w http.ResponseWriter, r *http.Request) {
@@ -68,14 +77,28 @@ func (h *Handler) registerFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := h.repo.CreateFamilyWithOwner(r.Context(), familyName, joinCode,
-		auth.NormalizeLogin(req.Login), strings.TrimSpace(req.Name), passwordHash)
+	// Код восстановления выдаётся сразу: помочь главному забыть пароль больше
+	// некому, и придумывать это в тот момент, когда он уже не может войти,
+	// поздно.
+	recoveryCode, err := auth.GenerateRecoveryCode()
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	recoveryHash, err := auth.HashPassword(recoveryCode)
 	if err != nil {
 		h.writeDomainError(w, err)
 		return
 	}
 
-	h.respondWithSession(w, user, joinCode)
+	user, err := h.repo.CreateFamilyWithOwnerAndRecovery(r.Context(), familyName, joinCode,
+		auth.NormalizeLogin(req.Login), strings.TrimSpace(req.Name), passwordHash, recoveryHash)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	h.respondWithSessionAndRecovery(w, user, joinCode, recoveryCode)
 }
 
 func (h *Handler) joinFamily(w http.ResponseWriter, r *http.Request) {
@@ -154,16 +177,82 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) respondWithSession(w http.ResponseWriter, user domain.User, joinCode string) {
+	h.respondWithSessionAndRecovery(w, user, joinCode, "")
+}
+
+// recoverAccess возвращает доступ по коду восстановления. Прежний код при этом
+// перестаёт работать и выдаётся новый: одноразовость и делает его безопасным
+// для долгого хранения.
+func (h *Handler) recoverAccess(w http.ResponseWriter, r *http.Request) {
+	var req recoverRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if !validPassword(w, req.NewPassword) {
+		return
+	}
+
+	login := auth.NormalizeLogin(req.Login)
+	code := auth.NormalizeRecoveryCode(req.RecoveryCode)
+	if login == "" || code == "" {
+		writeError(w, http.StatusBadRequest, "login and recoveryCode are required")
+		return
+	}
+	// Подбор кода ограничиваем по тому же счёту, что и подбор пароля.
+	if !h.accountLimiter.allow(login) {
+		h.tooManyRequests(w, h.accountLimiter)
+		return
+	}
+
+	userID, storedHash, err := h.repo.RecoveryHashFor(r.Context(), login)
+	// Отвечаем одинаково на неизвестный логин, отсутствующий код и неверный:
+	// иначе по ответу можно было бы узнать, у кого код есть.
+	if err != nil || storedHash == "" || !auth.CheckPassword(storedHash, code) {
+		writeError(w, http.StatusUnauthorized, "invalid login or recovery code")
+		return
+	}
+
+	passwordHash, err := auth.HashPassword(req.NewPassword)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	freshCode, err := auth.GenerateRecoveryCode()
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	freshHash, err := auth.HashPassword(freshCode)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	if err := h.repo.ReplaceRecoveryCode(r.Context(), userID, passwordHash, freshHash); err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	user, err := h.repo.UserByID(r.Context(), userID)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	h.respondWithSessionAndRecovery(w, user, "", freshCode)
+}
+
+func (h *Handler) respondWithSessionAndRecovery(w http.ResponseWriter, user domain.User, joinCode, recoveryCode string) {
 	token, expiresAt, err := auth.IssueToken(h.cfg.JWTSecret, user, h.cfg.TokenTTL)
 	if err != nil {
 		h.writeDomainError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, sessionResponse{
-		Token:     token,
-		ExpiresAt: expiresAt.UTC().Format("2006-01-02T15:04:05Z"),
-		User:      user,
-		JoinCode:  joinCode,
+		Token:        token,
+		ExpiresAt:    expiresAt.UTC().Format("2006-01-02T15:04:05Z"),
+		User:         user,
+		JoinCode:     joinCode,
+		RecoveryCode: recoveryCode,
 	})
 }
 

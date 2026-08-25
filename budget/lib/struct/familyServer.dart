@@ -29,6 +29,7 @@ class FamilySession {
     required this.name,
     required this.role,
     this.joinCode = "",
+    this.recoveryCode = "",
   });
 
   final String token;
@@ -38,6 +39,10 @@ class FamilySession {
   final String name;
   final String role;
   final String joinCode;
+
+  // Выдаётся один раз: при регистрации и после восстановления. Больше узнать
+  // его неоткуда — на сервере лежит только хеш.
+  final String recoveryCode;
 
   factory FamilySession.fromResponse(Map<String, dynamic> body) {
     final Map<String, dynamic> user = body["user"] ?? {};
@@ -49,6 +54,7 @@ class FamilySession {
       name: user["name"]?.toString() ?? "",
       role: user["role"]?.toString() ?? "member",
       joinCode: body["joinCode"]?.toString() ?? "",
+      recoveryCode: body["recoveryCode"]?.toString() ?? "",
     );
   }
 }
@@ -372,6 +378,21 @@ class FamilyServer {
     });
   }
 
+  // Возвращает доступ по коду восстановления. Прежний код после этого
+  // перестаёт работать, а в ответ приходит новый.
+  static Future<FamilySession> recoverAccess({
+    required String serverUrl,
+    required String login,
+    required String recoveryCode,
+    required String newPassword,
+  }) async {
+    return _authenticate(serverUrl, "auth/recover", {
+      "login": login,
+      "recoveryCode": recoveryCode,
+      "newPassword": newPassword,
+    });
+  }
+
   static Future<void> signOut() async {
     await _storeSession(null, "");
   }
@@ -589,6 +610,7 @@ class FamilyServer {
     appStateSettings["familyServerName"] = session?.name ?? "";
     appStateSettings["familyServerRole"] = session?.role ?? "";
     appStateSettings["familyServerJoinCode"] = session?.joinCode ?? "";
+    appStateSettings["familyServerRecoveryCode"] = session?.recoveryCode ?? "";
     await updateSettings("familyServerFamilyId", session?.familyId ?? "",
         updateGlobalState: true);
   }

@@ -98,6 +98,8 @@ func (h *Handler) Routes() http.Handler {
 			Post("/auth/login", h.login)
 		api.With(h.limitByIP(h.signInLimiter)).
 			Post("/auth/google", h.googleSignIn)
+		api.With(h.limitByIP(h.signInLimiter)).
+			Post("/auth/recover", h.recoverAccess)
 
 		api.Group(func(private chi.Router) {
 			private.Use(h.authenticate)

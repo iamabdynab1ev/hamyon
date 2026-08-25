@@ -1254,5 +1254,12 @@
   "toggle-access": "Access",
   "edit-message": "Edit",
   "delete-message": "Delete message",
-  "manage-client": "What to do"
+  "manage-client": "What to do",
+  "recovery-code": "Recovery code",
+  "recovery-code-description": "Write it down and keep it. If you forget your password, this is the only way back in: there is nobody above you to reset it.",
+  "forgot-password": "Forgot your password?",
+  "recover-access": "Restore access",
+  "recover-access-description": "Enter your login and the recovery code you saved when you registered. The old code will stop working and you will get a new one.",
+  "clients-have-no-recovery-code": "Clients do not get a code: their password is set by the person who invited them.",
+  "copy": "Copy"
 }

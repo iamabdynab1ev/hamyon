@@ -1254,5 +1254,12 @@
   "toggle-access": "Ruxsat",
   "edit-message": "Tahrirlash",
   "delete-message": "Xabarni oʻchirish",
-  "manage-client": "Nima qilish"
+  "manage-client": "Nima qilish",
+  "recovery-code": "Tiklash kodi",
+  "recovery-code-description": "Yozib oling va saqlang. Parolni unutsangiz, bu yagona yoʻl: sizning ustingizda uni tiklaydigan hech kim yoʻq.",
+  "forgot-password": "Parolni unutdingizmi?",
+  "recover-access": "Kirishni tiklash",
+  "recover-access-description": "Login va roʻyxatdan oʻtishda saqlagan tiklash kodini kiriting. Eski kod ishlamay qoladi, yangisini olasiz.",
+  "clients-have-no-recovery-code": "Mijozlarda kod yoʻq: ularga parolni taklif qilgan odam beradi.",
+  "copy": "Nusxalash"
 }

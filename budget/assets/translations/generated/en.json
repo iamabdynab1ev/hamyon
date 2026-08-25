@@ -1247,5 +1247,12 @@
   "attachments-on-server": "Files on the server",
   "no-attachments": "No files",
   "delete-attachment-warning": "The file will be deleted from the server. Links to it in notes will stop working.",
-  "space-used": "Space used"
+  "space-used": "Space used",
+  "remove-client": "Remove permanently",
+  "remove-client-warning": "Their records, files and messages will be deleted from the server and cannot be recovered. To only close access, switch it off instead.",
+  "client-removed": "Removed",
+  "toggle-access": "Access",
+  "edit-message": "Edit",
+  "delete-message": "Delete message",
+  "manage-client": "What to do"
 }

@@ -590,6 +590,78 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
     }
   }
 
+  // Что можно сделать с клиентом. Отключить доступ и удалить насовсем — разные
+  // вещи, и разница между ними должна быть видна до нажатия, а не после.
+  Future<void> manageClient(FamilyMember client) async {
+    await openBottomSheet(
+      context,
+      PopupFramework(
+        title: client.name,
+        subtitle: "manage-client".tr(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SettingsContainer(
+              title: "toggle-access".tr(),
+              description: client.isActive ? "disable".tr() : "enable".tr(),
+              icon: client.isActive
+                  ? Icons.lock_open_rounded
+                  : Icons.lock_rounded,
+              onTap: () {
+                popRoute(context);
+                toggleMember(client);
+              },
+            ),
+            SettingsContainer(
+              title: "reset-client-password".tr(),
+              icon: Icons.lock_reset_rounded,
+              onTap: () {
+                popRoute(context);
+                resetClientPassword(client);
+              },
+            ),
+            SettingsContainer(
+              title: "remove-client".tr(),
+              icon: Icons.person_remove_rounded,
+              onTap: () {
+                popRoute(context);
+                removeClient(client);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> removeClient(FamilyMember client) async {
+    // Вместе с человеком уходят его записи, файлы и сообщения — вернуть их
+    // будет нельзя, и об этом надо сказать до, а не после.
+    final dynamic confirmed = await openPopup(
+      context,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.person_remove_outlined
+          : Icons.person_remove_rounded,
+      title: client.name,
+      description: "remove-client-warning".tr(),
+      onSubmitLabel: "remove-client".tr(),
+      onSubmit: () => popRoute(context, true),
+      onCancelLabel: "cancel".tr(),
+      onCancel: () => popRoute(context, false),
+    );
+    if (confirmed != true) return;
+
+    await runServerAction(() async {
+      await FamilyServer.removeMember(client.id);
+      await loadMembers();
+      openSnackbar(SnackbarMessage(
+        title: "client-removed".tr(),
+        description: client.name,
+        icon: Icons.check_rounded,
+      ));
+    });
+  }
+
   Future<void> decideRequest(FamilyMember request, bool allow) async {
     setState(() => isBusy = true);
     try {
@@ -727,21 +799,11 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
             icon: member.isOwner
                 ? Icons.star_rounded
                 : Icons.person_outline_rounded,
-            // Нажатие включает и выключает доступ, а задать клиенту новый
-            // пароль — отдельная кнопка: два разных действия на одном нажатии
-            // рано или поздно приведут к тому, что человек сделает не то.
+            // С клиентом можно сделать три разных вещи, и вешать их на одно
+            // нажатие нельзя: человек сделает не то. Поэтому нажатие открывает
+            // список, где каждое действие названо своими словами.
             onTap: FamilyServer.isOwner && !member.isOwner
-                ? () => toggleMember(member)
-                : null,
-            afterWidget: FamilyServer.isOwner && !member.isOwner
-                ? IconButton(
-                    icon: Icon(appStateSettings["outlinedIcons"]
-                        ? Icons.lock_reset_outlined
-                        : Icons.lock_reset_rounded),
-                    tooltip: "reset-client-password".tr(),
-                    onPressed:
-                        isBusy ? null : () => resetClientPassword(member),
-                  )
+                ? () => manageClient(member)
                 : null,
           ),
         const SizedBox(height: 20),

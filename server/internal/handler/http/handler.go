@@ -44,13 +44,17 @@ type Handler struct {
 
 func New(cfg config.Config, repo *repository.Repository, store *storage.Store, log *slog.Logger) *Handler {
 	return &Handler{
-		cfg:             cfg,
-		repo:            repo,
-		store:           store,
-		log:             log,
-		signInLimiter:   newLimiter(20, 5*time.Minute),
-		accountLimiter:  newLimiter(20, 15*time.Minute),
-		registerLimiter: newLimiter(5, time.Hour),
+		cfg:            cfg,
+		repo:           repo,
+		store:          store,
+		log:            log,
+		signInLimiter:  newLimiter(20, 5*time.Minute),
+		accountLimiter: newLimiter(20, 15*time.Minute),
+		// Двадцать в час, а не пять: у мобильных операторов за одним адресом
+		// сидят сотни людей, и жёсткий потолок закрыл бы регистрацию всей
+		// сети из-за одного. Перебор это всё равно останавливает — заводить
+		// записи пачками не даёт.
+		registerLimiter: newLimiter(20, time.Hour),
 		// Обмен изменениями делает несколько запросов за раз и повторяется
 		// часто, поэтому потолок высокий: он ловит поток, а не работу.
 		userLimiter:   newLimiter(300, time.Minute),

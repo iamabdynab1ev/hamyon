@@ -475,6 +475,20 @@ class FamilyServer {
     await _request("DELETE", "attachments/${Uri.encodeComponent(publicKey)}");
   }
 
+  // Убирает клиента насовсем вместе с его файлами и сообщениями. Отключение
+  // доступа только закрывает вход, это другое действие.
+  static Future<void> removeMember(String userId) async {
+    await _request("DELETE", "family/members/$userId");
+  }
+
+  static Future<void> editComment(String commentId, String body) async {
+    await _request("PUT", "comments/$commentId", body: {"body": body});
+  }
+
+  static Future<void> deleteComment(String commentId) async {
+    await _request("DELETE", "comments/$commentId");
+  }
+
   static Future<void> deleteFile(String name) async {
     await _request("DELETE", "sync/files/${Uri.encodeComponent(name)}");
   }

@@ -2,10 +2,16 @@ import 'package:hamyon/colors.dart';
 import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/globalSnackbar.dart';
+import 'package:hamyon/widgets/openPopup.dart';
 import 'package:hamyon/widgets/openSnackbar.dart';
 import 'package:hamyon/widgets/textInput.dart';
 import 'package:hamyon/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hamyon/functions.dart';
+import 'package:hamyon/widgets/button.dart';
+import 'package:hamyon/widgets/framework/popupFramework.dart';
+import 'package:hamyon/widgets/openBottomSheet.dart';
+import 'package:hamyon/widgets/settingsContainers.dart';
 import 'package:flutter/material.dart';
 
 // Обсуждение операции прямо в самой операции: главный спрашивает, что это за
@@ -53,6 +59,74 @@ class _TransactionCommentsState extends State<TransactionComments> {
       }
     } catch (error) {
       if (mounted) setState(() => loadError = error.toString());
+    }
+  }
+
+  Future<void> edit(TransactionComment comment) async {
+    final TextEditingController field =
+        TextEditingController(text: comment.body);
+
+    final dynamic confirmed = await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "edit-message".tr(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextInput(controller: field, labelText: "write-a-comment".tr()),
+            const SizedBox(height: 15),
+            Button(
+              label: "edit-message".tr(),
+              onTap: () => popRoute(context, true),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final String body = field.text.trim();
+    field.dispose();
+    if (confirmed != true || body.isEmpty || body == comment.body) return;
+
+    await run(() async {
+      await FamilyServer.editComment(comment.id, body);
+      await load();
+    });
+  }
+
+  Future<void> remove(TransactionComment comment) async {
+    final dynamic confirmed = await openPopup(
+      context,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.delete_outlined
+          : Icons.delete_rounded,
+      title: "delete-message".tr(),
+      description: comment.body,
+      onSubmitLabel: "delete".tr(),
+      onSubmit: () => popRoute(context, true),
+      onCancelLabel: "cancel".tr(),
+      onCancel: () => popRoute(context, false),
+    );
+    if (confirmed != true) return;
+
+    await run(() async {
+      await FamilyServer.deleteComment(comment.id);
+      await load();
+    });
+  }
+
+  Future<void> run(Future<void> Function() action) async {
+    setState(() => isSending = true);
+    try {
+      await action();
+    } catch (error) {
+      openSnackbar(SnackbarMessage(
+        title: "an-error-occured".tr(),
+        description: error.toString(),
+        icon: Icons.error_outline_rounded,
+      ));
+    } finally {
+      if (mounted) setState(() => isSending = false);
     }
   }
 
@@ -113,7 +187,13 @@ class _TransactionCommentsState extends State<TransactionComments> {
             )
           else
             for (TransactionComment comment in comments!)
-              CommentBubble(comment: comment),
+              CommentBubble(
+                comment: comment,
+                // Править и удалять можно только своё: чужой ответ иначе можно
+                // было бы переписать и предъявить как сказанное.
+                onEdit: comment.isMine ? () => edit(comment) : null,
+                onDelete: comment.isMine ? () => remove(comment) : null,
+              ),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -146,9 +226,16 @@ class _TransactionCommentsState extends State<TransactionComments> {
 }
 
 class CommentBubble extends StatelessWidget {
-  const CommentBubble({required this.comment, super.key});
+  const CommentBubble({
+    required this.comment,
+    this.onEdit,
+    this.onDelete,
+    super.key,
+  });
 
   final TransactionComment comment;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -159,7 +246,13 @@ class CommentBubble extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(bottom: 8),
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
+        child: GestureDetector(
+          // Долгое нажатие на своём сообщении: правка и удаление прячутся туда,
+          // чтобы не загромождать переписку кнопками у каждой строки.
+          onLongPress: onEdit == null && onDelete == null
+              ? null
+              : () => showActions(context),
+          child: Container(
           constraints: const BoxConstraints(maxWidth: 420),
           padding: const EdgeInsetsDirectional.symmetric(
               horizontal: 13, vertical: 10),
@@ -195,6 +288,39 @@ class CommentBubble extends StatelessWidget {
               ),
             ],
           ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void showActions(BuildContext context) {
+    openBottomSheet(
+      context,
+      PopupFramework(
+        title: "manage-client".tr(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (onEdit != null)
+              SettingsContainer(
+                title: "edit-message".tr(),
+                icon: Icons.edit_rounded,
+                onTap: () {
+                  popRoute(context);
+                  onEdit!();
+                },
+              ),
+            if (onDelete != null)
+              SettingsContainer(
+                title: "delete-message".tr(),
+                icon: Icons.delete_rounded,
+                onTap: () {
+                  popRoute(context);
+                  onDelete!();
+                },
+              ),
+          ],
         ),
       ),
     );

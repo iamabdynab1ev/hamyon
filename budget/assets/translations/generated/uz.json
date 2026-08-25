@@ -1247,5 +1247,12 @@
   "attachments-on-server": "Serverdagi fayllar",
   "no-attachments": "Fayllar yoʻq",
   "delete-attachment-warning": "Fayl serverdan oʻchiriladi. Eslatmalardagi havolalar ishlamay qoladi.",
-  "space-used": "Band joy"
+  "space-used": "Band joy",
+  "remove-client": "Butunlay oʻchirish",
+  "remove-client-warning": "Uning yozuvlari, fayllari va xabarlari serverdan oʻchiriladi va qaytarib boʻlmaydi. Faqat ruxsatni yopish uchun uni oʻchirib qoʻying.",
+  "client-removed": "Oʻchirildi",
+  "toggle-access": "Ruxsat",
+  "edit-message": "Tahrirlash",
+  "delete-message": "Xabarni oʻchirish",
+  "manage-client": "Nima qilish"
 }

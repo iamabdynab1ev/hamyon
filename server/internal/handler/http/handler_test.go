@@ -163,9 +163,9 @@ func TestRegisterFamilyIsRateLimited(t *testing.T) {
 	routes := newTestHandler(t).Routes()
 	const body = `{"familyName":"Дом","login":"papa","name":"Папа","password":"korotko"}`
 
-	// Пять попыток в час: заведение семьи пишет в базу и считает пароль, а
-	// честному человеку одной попытки достаточно.
-	for attempt := 1; attempt <= 5; attempt++ {
+	// Двадцать попыток в час: за одним адресом у мобильного оператора сидят
+	// сотни людей, и более жёсткий потолок закрыл бы регистрацию всей сети.
+	for attempt := 1; attempt <= 20; attempt++ {
 		response := do(t, routes, http.MethodPost, "/api/v1/auth/register-family", body, nil)
 		if response.Code == http.StatusTooManyRequests {
 			t.Fatalf("attempt %d was refused too early", attempt)
@@ -174,7 +174,7 @@ func TestRegisterFamilyIsRateLimited(t *testing.T) {
 
 	response := do(t, routes, http.MethodPost, "/api/v1/auth/register-family", body, nil)
 	if response.Code != http.StatusTooManyRequests {
-		t.Fatalf("the sixth attempt returned %d, want 429", response.Code)
+		t.Fatalf("the twenty-first attempt returned %d, want 429", response.Code)
 	}
 }
 

@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'package:easy_localization/easy_localization.dart';
+
 import 'package:hamyon/struct/databaseGlobal.dart';
+import 'package:hamyon/struct/serverErrors.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:http/http.dart' as http;
 
@@ -705,13 +708,20 @@ class FamilyServer {
     return response;
   }
 
+  // Сервер отвечает по-английски, а человек читает на своём языке. Переводим
+  // здесь, в единственном месте, где ответ сервера превращается в сообщение:
+  // иначе при верном коде приглашения он видел бы «not found» и решал, что всё
+  // сломано.
+  //
+  // Незнакомое сообщение показываем как есть — лучше английская фраза, чем
+  // пустое место.
   static String _errorMessage(http.Response response) {
     try {
       final dynamic decoded = json.decode(utf8.decode(response.bodyBytes));
       final String message = decoded?["error"]?.toString() ?? "";
-      if (message.isNotEmpty) return message;
+      if (message.isNotEmpty) return translateServerError(message);
     } catch (_) {}
-    return "Ошибка сервера (${response.statusCode})";
+    return "server-error".tr() + " (${response.statusCode})";
   }
 
   static Future<void> _storeSession(

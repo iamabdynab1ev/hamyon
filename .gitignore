@@ -14,3 +14,6 @@ budget/packages/*/assets/*.gif
 # Рабочие заметки, не относящиеся к проекту
 /txt.txt
 /CLAUDE.md
+
+# Вложения и файлы обмена — это данные людей, не код
+server/files/

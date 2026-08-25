@@ -81,16 +81,108 @@ jobs:
       - run: flutter pub get
 
       - name: Анализатор
-        # Предупреждения пока есть, поэтому падаем только на ошибках.
+        # Ошибок быть не должно вовсе. Предупреждения достались вместе с
+        # исходным проектом, разгрести их разом нельзя — но и копиться дальше
+        # они не должны, иначе своё новое утонет в чужом старом. Поэтому держим
+        # планку: больше, чем сейчас, — падаем.
+        #
+        # Планку опускать по мере уборки, поднимать — только осознанно.
+        env:
+          MAX_WARNINGS: "123"
         run: |
           flutter analyze --no-pub > analyze.txt 2>&1 || true
+
           errors=$(grep -cE '^ *error' analyze.txt || true)
-          echo "Ошибок: $errors"
-          grep -E '^ *error' analyze.txt || true
-          [ "$errors" -eq 0 ]
+          warnings=$(grep -cE '^ *warning' analyze.txt || true)
+          echo "Ошибок: $errors, предупреждений: $warnings (потолок $MAX_WARNINGS)"
+
+          if [ "$errors" -ne 0 ]; then
+            echo "::error::анализатор нашёл ошибки"
+            grep -E '^ *error' analyze.txt
+            exit 1
+          fi
+
+          if [ "$warnings" -gt "$MAX_WARNINGS" ]; then
+            echo "::error::предупреждений стало больше: $warnings вместо $MAX_WARNINGS"
+            grep -E '^ *warning' analyze.txt
+            exit 1
+          fi
+
+          if [ "$warnings" -lt "$MAX_WARNINGS" ]; then
+            echo "::notice::предупреждений стало меньше ($warnings) — опусти MAX_WARNINGS до этого числа"
+          fi
 
       - name: Тесты
         run: flutter test
 
       - name: Сборка веб-версии
         run: flutter build web --no-tree-shake-icons
+
+  # Обмен между устройствами — то, ради чего сервер и написан, — до сих пор в
+  # проверках не участвовал: тесты на него требуют запущенного сервера и без
+  # SERVER_URL молча пропускались. Здесь сервер поднимается по-настоящему, и
+  # приложение ходит к нему через ту же сеть, что и на живом устройстве.
+  integration:
+    name: Обмен между устройствами
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: hamyon
+          POSTGRES_PASSWORD: hamyon
+          POSTGRES_DB: hamyon_integration
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hamyon"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache-dependency-path: server/go.sum
+
+      - name: Запустить сервер
+        working-directory: server
+        env:
+          DATABASE_URL: postgres://hamyon:hamyon@localhost:5432/hamyon_integration?sslmode=disable
+          # Ключ одноразовый и живёт только внутри этого запуска.
+          JWT_SECRET: integration-secret-at-least-32-bytes
+          HTTP_ADDR: ":8090"
+          STORAGE_DIR: /tmp/hamyon-files
+        run: |
+          go build -o /tmp/hamyon-server ./cmd/server
+          /tmp/hamyon-server > /tmp/hamyon-server.log 2>&1 &
+          # Первый запуск накатывает миграции, поэтому ждём готовности, а не
+          # просто факта запуска процесса.
+          for _ in $(seq 30); do
+            curl -sf -m 2 http://127.0.0.1:8090/health >/dev/null && exit 0
+            sleep 1
+          done
+          echo "сервер не поднялся:"; cat /tmp/hamyon-server.log; exit 1
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.19.6"
+          cache: true
+
+      - name: Зависимости приложения
+        working-directory: budget
+        run: flutter pub get
+
+      # SERVER_URL читается как константа времени сборки, поэтому передаётся
+      # через --dart-define, а не переменной окружения: с переменной тесты
+      # снова тихо пропустились бы, и проверка ничего бы не проверяла.
+      - name: Тесты против живого сервера
+        working-directory: budget
+        run: flutter test --dart-define=SERVER_URL=http://127.0.0.1:8090
+
+      - name: Журнал сервера, если что-то упало
+        if: failure()
+        run: cat /tmp/hamyon-server.log

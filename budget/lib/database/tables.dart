@@ -3,6 +3,7 @@ import 'package:hamyon/pages/homePage/homePageLineGraph.dart';
 import 'package:hamyon/pages/objectivesListPage.dart';
 import 'package:hamyon/pages/transactionFilters.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
+import 'package:hamyon/struct/businessAccounts.dart';
 import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/struct/shareBudget.dart';
@@ -24,7 +25,7 @@ import 'package:hamyon/pages/activityPage.dart';
 import 'package:flutter/material.dart' show RangeValues;
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 46;
+int schemaVersionGlobal = 47;
 
 // To update and migrate the database, check the README
 
@@ -263,6 +264,25 @@ class Wallets extends Table {
       .nullable()
       .withDefault(const Constant(null))
       .map(const HomePageWidgetDisplayListInColumnConverter())();
+
+  // mainWalletPk — счёт, внутри которого живёт этот. Пусто у главного счёта.
+  //
+  // Главный счёт руководитель открывает на каждое своё дело, и у него есть код
+  // приглашения: работник вводит его при регистрации и оказывается закреплён
+  // за этим делом. Подсчета внутри — касса, карта, поставщик — работник заводит
+  // сам, и складываются они в своё дело.
+  //
+  // Устроено как подкатегория у категории (mainCategoryPk): ровно два уровня,
+  // без вложенности вглубь. Дальше двух уровней бизнесу не нужно, а обходить
+  // дерево пришлось бы везде, где сейчас достаточно одного сравнения.
+  //
+  // От этого поля зависит и арифметика отчёта: перекладывание денег между
+  // своими подсчетами — внутреннее дело и в отчёт не идёт, а приход снаружи —
+  // это выдача от руководителя. Различить их без него нечем.
+  TextColumn get mainWalletPk => text()
+      .nullable()
+      .references(Wallets, #walletPk)
+      .withDefault(const Constant(null))();
 
   @override
   Set<Column> get primaryKey => {walletPk};
@@ -1159,6 +1179,18 @@ class FinanceDatabase extends _$FinanceDatabase {
               } catch (e) {
                 print(
                     "Migration Error: Error creating column objectives.type " +
+                        e.toString());
+              }
+            },
+            // Счёт получил ссылку на счёт, внутри которого он живёт. У всех
+            // существующих счетов она пустая — они и есть главные, а подсчета
+            // заводятся уже поверх. Поэтому переносить ничего не нужно.
+            from46To47: (m, schema) async {
+              try {
+                await m.addColumn(schema.wallets, schema.wallets.mainWalletPk);
+              } catch (e) {
+                print(
+                    "Migration Error: Error creating column wallets.mainWalletPk " +
                         e.toString());
               }
             },
@@ -2379,11 +2411,19 @@ class FinanceDatabase extends _$FinanceDatabase {
     return (select(wallets)..orderBy([(w) => OrderingTerm.asc(w.order)]))
         .watch()
         .map((wallets) {
+      // Указатель по ключу оставляем полным, а список — нет.
+      //
+      // По списку строятся выбор счёта, карточки на главной и настройки: там
+      // работнику чужие дела не нужны, и попасть в них он не должен. А по
+      // указателю идут пересчёты — какая у счёта валюта, сколько знаков после
+      // запятой. Записи чужого дела всё равно приезжают на устройство при
+      // обмене, и убери мы счёт из указателя, они считались бы по курсу 1:1 и
+      // портили бы суммы там, где их видит руководитель.
       Map<String, TransactionWallet> indexedByPk = {
         for (TransactionWallet wallet in wallets) wallet.walletPk: wallet,
       };
       return AllWallets(
-        list: wallets,
+        list: visibleWallets(wallets),
         indexedByPk: indexedByPk,
       );
     });
@@ -3457,6 +3497,27 @@ class FinanceDatabase extends _$FinanceDatabase {
         (transaction.transactionOwnerEmail ?? "").isEmpty) {
       transaction = transaction.copyWith(
           transactionOwnerEmail: Value(FamilyServer.currentUserLogin));
+    }
+
+    // Работник, закреплённый за одним делом, пишет только в него. Проверяем
+    // здесь, а не только на экране выбора счёта: сюда сходятся все пути —
+    // быстрый ввод, повтор прошлой операции, шаблон, запланированная операция,
+    // — и в каждом из них счёт может оказаться проставлен заранее.
+    //
+    // Чужую запись, приехавшую при обмене, это не трогает: слияние идёт мимо
+    // этого метода, своим путём.
+    if (FamilyServer.isBoundToAccount) {
+      final List<TransactionWallet> wallets = await getAllWallets();
+      TransactionWallet? target;
+      for (final TransactionWallet wallet in wallets) {
+        if (wallet.walletPk == transaction.walletFk) {
+          target = wallet;
+          break;
+        }
+      }
+      if (!canWriteToWallet(target)) {
+        refuseForeignAccount();
+      }
     }
 
     if (transaction.type == TransactionSpecialType.credit) {
@@ -4868,8 +4929,39 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   //delete transaction given key
+  // requireOwnAccount не даёт работнику тронуть записи чужого дела. Проверка
+  // живёт в базе, а не на экране: сюда сходятся все пути — список, свайп,
+  // выделение нескольких, — и закрывать их по одному значило бы однажды забыть.
+  //
+  // Записи, приехавшие при обмене, это не трогает: слияние идёт своим путём,
+  // мимо этих методов.
+  Future<void> requireOwnAccount(List<String> transactionPks) async {
+    if (!FamilyServer.isBoundToAccount) return;
+    if (transactionPks.isEmpty) return;
+
+    final List<TransactionWallet> wallets = await getAllWallets();
+    final Map<String, TransactionWallet> byPk = {
+      for (final TransactionWallet wallet in wallets) wallet.walletPk: wallet
+    };
+
+    final List<Transaction> targets = await (select(transactions)
+          ..where((t) => t.transactionPk.isIn(transactionPks)))
+        .get();
+
+    for (final Transaction target in targets) {
+      if (!canWriteToWallet(byPk[target.walletFk])) {
+        refuseForeignAccount();
+      }
+    }
+  }
+
   Future deleteTransaction(String transactionPk,
       {bool updateSharedEntry = true}) async {
+    // Удалить чужую запись — то же самое, что её изменить, только необратимо.
+    // Запрет на запись без запрета на удаление не стоил бы ничего: не сумев
+    // поправить чужой расход, работник просто стёр бы его.
+    await requireOwnAccount([transactionPk]);
+
     if (updateSharedEntry == true && appStateSettings["sharedBudgets"] == false)
       updateSharedEntry = false;
     // Send the delete log to the server
@@ -4891,6 +4983,10 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   Future deleteTransactions(List<String> transactionPks,
       {bool updateSharedEntry = true}) async {
+    // Отмечать чужие записи скопом и стирать их разом — самый быстрый способ
+    // навредить, поэтому проверяем и здесь, а не только при удалении по одной.
+    await requireOwnAccount(transactionPks);
+
     if (updateSharedEntry == true && appStateSettings["sharedBudgets"] == false)
       updateSharedEntry = false;
     // Send the delete log to the server

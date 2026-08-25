@@ -3,10 +3,13 @@ import 'package:hamyon/functions.dart';
 import 'package:hamyon/pages/addTransactionPage.dart';
 import 'package:hamyon/pages/editWalletsPage.dart';
 import 'package:hamyon/pages/settingsPage.dart';
+import 'package:hamyon/struct/businessAccounts.dart';
 import 'package:hamyon/struct/currencyFunctions.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
+import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/animatedExpanded.dart';
+import 'package:hamyon/widgets/businessAccountCode.dart';
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/dropdownSelect.dart';
 import 'package:hamyon/widgets/globalSnackbar.dart';
@@ -104,11 +107,51 @@ class _AddWalletPageState extends State<AddWalletPage> {
       }
     }
 
+    // Дело руководителя заводится и на сервере: там живёт его код приглашения,
+    // по которому придёт работник. Счёт при этом уже создан в приложении, и
+    // потерять его из-за оборвавшейся связи нельзя — код возьмётся позже,
+    // повторный вызов второе дело не заводит.
+    final String joinCode = await _registerAccountIfNeeded(rowId);
+
+    // Показываем код сразу: дело только что открыто, и его надо кому-то
+    // поручить — это и есть момент, когда код нужен. Иначе человек закрывает
+    // карточку, кода не видит и решает, что его нет вовсе.
+    if (joinCode.isNotEmpty && mounted) {
+      await showBusinessAccountCode(context, joinCode);
+    }
+
     if (popContext) {
       savingHapticFeedback();
       popRoute(context);
     } else {
       walletInitial = await createTransactionWallet();
+    }
+  }
+
+  // Возвращает код приглашения, если дело только что открыто. Пусто, когда
+  // показывать нечего: правка существующего счёта, подсчёт, не руководитель
+  // или не удалось достучаться до сервера.
+  Future<String> _registerAccountIfNeeded(int? rowId) async {
+    if (!FamilyServer.isSignedIn || !FamilyServer.isOwner) return "";
+
+    try {
+      final TransactionWallet saved = widget.wallet == null
+          ? (rowId == null
+              ? throw "no row"
+              : await database.getWalletFromRowId(rowId))
+          : await database.getWalletInstance(widget.wallet!.walletPk);
+      if (!isMainAccount(saved)) return "";
+
+      if (widget.wallet == null) {
+        return await registerAccountOnServer(saved);
+      }
+      await syncAccountNameToServer(saved);
+      return "";
+    } catch (error) {
+      // Связи может не быть, а счёт уже заведён и работает. Код приглашения
+      // подтянется, когда руководитель откроет карточку счёта.
+      print("Счёт не удалось завести на сервере: " + error.toString());
+      return "";
     }
   }
 
@@ -127,6 +170,12 @@ class _AddWalletPageState extends State<AddWalletPage> {
       homePageWidgetDisplay: widget.wallet != null
           ? widget.wallet!.homePageWidgetDisplay
           : defaultWalletHomePageWidgetDisplay,
+      // У руководителя новый счёт — это новое дело, у работника — подсчёт
+      // внутри его единственного дела. Решается само, спрашивать не о чем:
+      // выбор здесь означал бы возможность промахнуться.
+      mainWalletPk: widget.wallet != null
+          ? widget.wallet!.mainWalletPk
+          : mainWalletPkForNewWallet(),
     );
   }
 
@@ -389,6 +438,34 @@ class _AddWalletPageState extends State<AddWalletPage> {
             showButtons: enableDoubleColumn(context),
             keepOutFirst: true,
             items: [
+              // Прямой вход в выдачу денег на это дело. Внутри это обычный
+              // перевод между счетами — тот же, что и всегда, — но руководителю
+              // не приходится вспоминать, через что он делается.
+              //
+              // initialIsNegative разворачивает направление: деньги идут НА этот
+              // счёт, а откуда — руководитель выберет сам.
+              if (widget.wallet != null &&
+                  FamilyServer.isSignedIn &&
+                  FamilyServer.isOwner &&
+                  isMainAccount(widget.wallet!))
+                DropdownItemMenu(
+                  id: "give-money-to-account",
+                  label: "give-money-to-account".tr(),
+                  icon: appStateSettings["outlinedIcons"]
+                      ? Icons.arrow_downward_outlined
+                      : Icons.arrow_downward_rounded,
+                  action: () {
+                    openBottomSheet(
+                      context,
+                      fullSnap: true,
+                      TransferBalancePopup(
+                        wallet: widget.wallet!,
+                        allowEditWallet: true,
+                        initialIsNegative: true,
+                      ),
+                    );
+                  },
+                ),
               if (widget.wallet != null &&
                   widget.wallet!.walletPk != "0" &&
                   widget.routesToPopAfterDelete !=
@@ -456,6 +533,12 @@ class _AddWalletPageState extends State<AddWalletPage> {
           SliverToBoxAdapter(
             child: SizedBox(height: 14),
           ),
+          // Код приглашения на это дело. Показывается только руководителю и
+          // только у главного счёта: у подсчетов своего кода нет.
+          if (widget.wallet != null)
+            SliverToBoxAdapter(
+              child: BusinessAccountCode(wallet: widget.wallet!),
+            ),
           SliverToBoxAdapter(
             child: Container(
               height: 65,

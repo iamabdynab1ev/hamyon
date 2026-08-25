@@ -49,7 +49,6 @@ class TransactionEntryTag extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsetsDirectional.only(top: 1.0),
         child: LayoutBuilder(builder: (context, constraints) {
-          double maxWidth = constraints.maxWidth;
           List<bool> tagsToShow = [
             appStateSettings["showAccountLabelTagInTransactionEntry"] ==
                 true, //0
@@ -59,7 +58,6 @@ class TransactionEntryTag extends StatelessWidget {
             transaction.objectiveFk != null, //4
             showExcludedBudgetTagCheck, //5
           ];
-          int tagCount = tagsToShow.where((element) => element == true).length;
           List<Widget> tags = [
             // 0
             TransactionTag(
@@ -174,8 +172,12 @@ class TransactionEntryTag extends StatelessWidget {
               name: "excluded".tr(),
             ),
           ];
-          // work in preogress...
-          // if maxwidth > maxWidth/tagCount, wrap in flexible, otherwise dont
+          // Незаконченная задумка, доставшаяся от исходного проекта: если
+          // на метку приходится меньше места, чем constraints.maxWidth,
+          // делённое на число видимых меток, оборачивать её во Flexible.
+          // Переменные под это были посчитаны, но так и не использованы —
+          // держать их дальше значило бы делать вид, что часть работы уже
+          // сделана. Понадобится — считаются из constraints и tagsToShow.
           return Column(
             mainAxisAlignment: MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.start,

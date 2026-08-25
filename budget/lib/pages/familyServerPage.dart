@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:hamyon/main.dart';
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/functions.dart';
+import 'package:hamyon/struct/familyRequests.dart';
 import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/struct/languageMap.dart';
 import 'package:hamyon/struct/settings.dart';
+import 'package:hamyon/widgets/accessRequestsDot.dart';
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/framework/pageFramework.dart';
 import 'package:hamyon/widgets/globalSnackbar.dart';
@@ -108,9 +110,8 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
   void showError(Object error) {
     openSnackbar(SnackbarMessage(
       title: "sign-in-error".tr(),
-      description: error is FamilyServerException
-          ? error.message
-          : error.toString(),
+      description:
+          error is FamilyServerException ? error.message : error.toString(),
       icon: Icons.error_outline_rounded,
     ));
   }
@@ -518,6 +519,9 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
       // спрашиваем — сервер всё равно откажет.
       final List<FamilyMember> waiting =
           FamilyServer.isOwner ? await FamilyServer.accessRequests() : [];
+      // Список только что перечитан — держим счётчик точки в согласии с ним,
+      // иначе она осталась бы гореть после того, как всех уже пустили.
+      pendingAccessRequests.value = waiting.length;
       if (mounted) {
         setState(() {
           members = loaded;
@@ -799,9 +803,13 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
       children: [
         if (requests.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsetsDirectional.only(start: 13, top: 10, bottom: 5),
+            padding:
+                const EdgeInsetsDirectional.only(start: 13, top: 10, bottom: 5),
             child: TextFont(
-              text: "access-requests".tr() + " (" + requests.length.toString() + ")",
+              text: "access-requests".tr() +
+                  " (" +
+                  requests.length.toString() +
+                  ")",
               fontSize: 16,
               fontWeight: FontWeight.bold,
             ),
@@ -869,13 +877,16 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 13),
-          child: TextFont(text: "members".tr(), fontSize: 16, fontWeight: FontWeight.bold),
+          child: TextFont(
+              text: "members".tr(), fontSize: 16, fontWeight: FontWeight.bold),
         ),
         if (loadError != null)
           Padding(
             padding: const EdgeInsetsDirectional.all(13),
             child: TextFont(
-                text: loadError!, fontSize: 14, maxLines: 3,
+                text: loadError!,
+                fontSize: 14,
+                maxLines: 3,
                 textColor: getColor(context, "textLight")),
           ),
         for (FamilyMember member in members ?? [])
@@ -884,7 +895,12 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
             description: member.login +
                 " · " +
                 (member.isOwner ? "role-owner".tr() : "role-member".tr()) +
-                (member.isActive ? "" : " · " + (member.isPending ? "awaiting-approval".tr() : "disabled".tr())),
+                (member.isActive
+                    ? ""
+                    : " · " +
+                        (member.isPending
+                            ? "awaiting-approval".tr()
+                            : "disabled".tr())),
             icon: member.isOwner
                 ? Icons.star_rounded
                 : Icons.person_outline_rounded,
@@ -900,14 +916,81 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 13),
           child: Button(
             label: "logout".tr(),
-            onTap: () async {
-              await FamilyServer.signOut();
-              widget.onChanged();
-            },
+            onTap: signOut,
           ),
         ),
         const SizedBox(height: 20),
       ],
+    );
+  }
+
+  // Выход с устройства. Спрашиваем дважды и по делу, а не «вы уверены?»:
+  // вернуться можно только с паролем, а записи семьи остаются здесь лежать, и
+  // что с ними делать — решает человек, а не приложение.
+  //
+  // При входе по коду мы задаём такой же вопрос о записях. Не задать его на
+  // выходе значило бы, что записи чужой семьи тихо остаются на устройстве
+  // того, кто из неё уже ушёл.
+  Future<void> signOut() async {
+    final dynamic confirmed = await openPopup(
+      context,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.logout_outlined
+          : Icons.logout_rounded,
+      title: "sign-out-confirm".tr(),
+      description: "sign-out-confirm-description".tr(),
+      onSubmitLabel: "logout".tr(),
+      onSubmit: () => popRoute(context, true),
+      onCancelLabel: "cancel".tr(),
+      onCancel: () => popRoute(context, null),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final bool? keepRecords = await askWhatToDoWithRecordsOnSignOut();
+    if (keepRecords == null) return;
+
+    await FamilyServer.signOut();
+    if (keepRecords == false) await database.deleteEverything();
+    widget.onChanged();
+  }
+
+  // Возвращает true — записи остаются на устройстве, false — стереть,
+  // null — человек передумал выходить.
+  Future<bool?> askWhatToDoWithRecordsOnSignOut() async {
+    // Записей нет — и спрашивать не о чем, выходим молча.
+    final List<Transaction> existing =
+        await database.getAllNewTransactions(DateTime(2000));
+    if (existing.isEmpty) return true;
+    if (!mounted) return null;
+
+    return await openPopup<bool>(
+      context,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.help_outline_rounded
+          : Icons.help_rounded,
+      title: "records-after-sign-out".tr(),
+      description: "records-after-sign-out-description".tr(),
+      onSubmitLabel: "keep-records-here".tr(),
+      onSubmit: () => popRoute(context, true),
+      onCancelLabel: "start-clean".tr(),
+      onCancel: () async {
+        popRoute(context);
+        // Стирание вернуть нельзя, поэтому спрашиваем ещё раз и словами о
+        // последствии, а не о самом действии.
+        final dynamic sure = await openPopup(
+          context,
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.warning_outlined
+              : Icons.warning_rounded,
+          title: "start-clean".tr(),
+          description: "start-clean-warning".tr(),
+          onSubmitLabel: "start-clean".tr(),
+          onSubmit: () => popRoute(context, true),
+          onCancelLabel: "cancel".tr(),
+          onCancel: () => popRoute(context, null),
+        );
+        if (mounted && sure == true) popRoute(context, false);
+      },
     );
   }
 }
@@ -930,19 +1013,41 @@ class FamilyServerLoginButton extends StatefulWidget {
   final String? forceButtonName;
 
   @override
-  State<FamilyServerLoginButton> createState() => FamilyServerLoginButtonState();
+  State<FamilyServerLoginButton> createState() =>
+      FamilyServerLoginButtonState();
 }
 
 class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
+  // Считали ли мы ждущих для нынешнего входа. Кнопка живёт на экране и до
+  // входа, и после: посчитать один раз в initState мало — там ещё некого
+  // спрашивать, и точка так и не загоралась бы до перезапуска приложения.
+  bool countedForThisSession = false;
+
   void refreshState() {
     if (mounted) setState(() {});
+    refreshPendingAccessRequests();
+  }
+
+  // Считаем один раз на вход и уже после отрисовки: обращаться к сети прямо из
+  // build нельзя, а до входа спрашивать не у кого.
+  void countWaitingOnce() {
+    if (!FamilyServer.isSignedIn) {
+      countedForThisSession = false;
+      return;
+    }
+    if (countedForThisSession) return;
+    countedForThisSession = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      refreshPendingAccessRequests();
+    });
   }
 
   Future<void> openFamilyServer() async {
     // В боковом меню кнопка ведёт на страницу учётной записи, как и остальные
     // его пункты, — иначе разделы открывались бы по-разному.
     if (widget.navigationSidebarButton) {
-      pageNavigationFrameworkKey.currentState?.changePage(8, switchNavbar: true);
+      pageNavigationFrameworkKey.currentState
+          ?.changePage(8, switchNavbar: true);
       appStateKey.currentState?.refreshAppState();
       return;
     }
@@ -972,11 +1077,14 @@ class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
 
   @override
   Widget build(BuildContext context) {
+    countWaitingOnce();
+
     if (widget.navigationSidebarButton) {
       return NavigationSidebarButton(
         key: ValueKey(FamilyServer.isSignedIn),
         label: label,
         icon: icon,
+        trailing: const AccessRequestsDot(),
         onTap: ({VoidCallback? onNext}) => openFamilyServer(),
         isSelected: widget.isButtonSelected,
       );
@@ -999,7 +1107,6 @@ class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
   }
 }
 
-
 // Запрос на доступ: человек зарегистрировался по коду главного и ждёт решения.
 // Кнопки рядом с именем, чтобы решать не уходя с экрана.
 class AccessRequestRow extends StatelessWidget {
@@ -1017,7 +1124,8 @@ class AccessRequestRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
       child: Container(
         padding: const EdgeInsetsDirectional.all(13),
         decoration: BoxDecoration(
@@ -1068,7 +1176,6 @@ class AccessRequestRow extends StatelessWidget {
     );
   }
 }
-
 
 // Первый экран приложения, пока вход не выполнен. Учётная запись здесь —
 // главное: расходы клиента видит тот, кто дал ему код, поэтому работа
@@ -1132,7 +1239,6 @@ class WelcomeSignInPage extends StatelessWidget {
     );
   }
 }
-
 
 // Показывает код восстановления так, чтобы его нельзя было пролистать не
 // заметив: другого случая увидеть его не будет.

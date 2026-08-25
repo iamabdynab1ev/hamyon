@@ -16,6 +16,7 @@ import 'package:hamyon/widgets/watchAllWallets.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/pages/familyServerPage.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
+import 'package:hamyon/struct/businessAccounts.dart';
 import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/widgets/openBottomSheet.dart';
 import 'package:hamyon/widgets/openSnackbar.dart';
@@ -179,11 +180,24 @@ class App extends StatelessWidget {
   }
 }
 
-
 // Токен живёт месяц, а участника могли и исключить. Клиент сервера в таком
 // случае сбрасывает вход сам, а здесь мы говорим об этом человеку — иначе
 // синхронизация просто тихо перестала бы работать.
 void listenForExpiredFamilySession() {
+  // Работник, закреплённый за одним делом, чужие записи трогать не может.
+  // Отказ приходит из базы, а объяснение показываем здесь: без него кнопка
+  // выглядела бы просто сломанной.
+  onForeignAccountWrite = () {
+    openSnackbar(
+      SnackbarMessage(
+        title: "foreign-account-write-error".tr(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.lock_outline_rounded
+            : Icons.lock_rounded,
+      ),
+    );
+  };
+
   FamilyServer.onSessionExpired = () {
     openSnackbar(
       SnackbarMessage(

@@ -16,6 +16,7 @@ import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/struct/spendingSummaryHelper.dart';
 import 'package:hamyon/widgets/animatedExpanded.dart';
 import 'package:hamyon/widgets/budgetHistoryLineGraph.dart';
+import 'package:hamyon/widgets/businessAccountCode.dart';
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/countNumber.dart';
 import 'package:hamyon/widgets/dropdownSelect.dart';
@@ -1425,6 +1426,17 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                                   child: totalNetContainer,
                                 ),
                               ),
+                            ),
+                          // Код приглашения на это дело — здесь, а не только на
+                          // странице правки счёта. Зайти в счёт и увидеть его
+                          // код должно быть достаточно: искать код по вложенным
+                          // экранам никто не станет, а нужен он ровно в тот
+                          // момент, когда руководитель смотрит на дело и решает,
+                          // кому его поручить.
+                          if (widget.wallet != null)
+                            SliverToBoxAdapter(
+                              child:
+                                  BusinessAccountCode(wallet: widget.wallet!),
                             ),
                           if (widget.wallet == null)
                             SliverToBoxAdapter(

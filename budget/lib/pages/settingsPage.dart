@@ -32,6 +32,7 @@ import 'package:hamyon/pages/subscriptionsPage.dart';
 import 'package:hamyon/pages/familyServerPage.dart';
 import 'package:hamyon/pages/ownerDashboardPage.dart';
 import 'package:hamyon/struct/familyServer.dart';
+import 'package:hamyon/widgets/accessRequestsBanner.dart';
 import 'package:hamyon/widgets/unreadCommentsBanner.dart';
 import 'package:hamyon/widgets/accountAndBackup.dart';
 import 'package:hamyon/widgets/importDB.dart';
@@ -248,9 +249,16 @@ class MorePages extends StatelessWidget {
           // Новые сообщения в обсуждениях: без уведомлений на телефон человек
           // узнаёт о вопросе здесь.
           if (FamilyServer.isSignedIn) const UnreadCommentsBanner(),
+          // И по той же причине — пришедшие по коду. До подтверждения человек
+          // работать не может и ждёт, а руководитель об этом иначе не узнает.
+          if (FamilyServer.isSignedIn) const AccessRequestsBanner(),
           SettingsContainerOpenPage(
             openPage: FamilyServerPage(),
             title: "family-server".tr(),
+            // Точки на самой строке нет намеренно: обведённые строки настроек
+            // отбрасывают afterWidget, а баннер стоит прямо над ней и заметнее.
+            // Точка живёт там, где раздел виден всегда, — на кнопке в боковом
+            // меню.
             icon: appStateSettings["outlinedIcons"]
                 ? Icons.groups_outlined
                 : Icons.groups_rounded,

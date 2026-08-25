@@ -35,7 +35,8 @@ void main() {
   });
 
   test("адрес сервера приводится к единому виду", () {
-    expect(FamilyServer.normalizeServerUrl("example.com/"), "https://example.com");
+    expect(
+        FamilyServer.normalizeServerUrl("example.com/"), "https://example.com");
     expect(FamilyServer.normalizeServerUrl("http://localhost:8080//"),
         "http://localhost:8080");
     expect(FamilyServer.normalizeServerUrl("  "), "");
@@ -59,7 +60,8 @@ void main() {
     // Устройство владельца выкладывает изменения и забирает их обратно.
     final List<int> payload = List<int>.generate(512, (i) => i % 256);
     await FamilyServer.uploadFile("sync-owner-$stamp.sqlite", payload);
-    expect(await FamilyServer.downloadFile("sync-owner-$stamp.sqlite"), payload);
+    expect(
+        await FamilyServer.downloadFile("sync-owner-$stamp.sqlite"), payload);
 
     final List<FamilySyncFile> files = await FamilyServer.listFiles();
     expect(files.any((f) => f.ownerName == "Папа"), true);
@@ -106,7 +108,8 @@ void main() {
     expect(FamilyServer.isOwner, false);
 
     // Клиент видит файл главного — синхронизация общая.
-    expect(await FamilyServer.downloadFile("sync-owner-$stamp.sqlite"), payload);
+    expect(
+        await FamilyServer.downloadFile("sync-owner-$stamp.sqlite"), payload);
 
     // Вопрос главного пришёл клиенту непрочитанным.
     final List<TransactionComment> unread = await FamilyServer.unreadComments();
@@ -131,5 +134,154 @@ void main() {
 
     await FamilyServer.signOut();
     expect(FamilyServer.isSignedIn, false);
+  }, skip: serverUrl.isEmpty ? "SERVER_URL не задан" : false);
+
+  // Выход с устройства обязан убирать не только сессию, но и отметки обмена.
+  // Они говорят, до какого момента это устройство уже сверилось с чужими
+  // файлами: останься они — следующий вход посчитал бы часть чужих правок
+  // применёнными и не забрал бы их.
+  test("выход убирает сессию и отметки обмена", () async {
+    final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
+
+    await FamilyServer.registerFamily(
+      serverUrl: serverUrl,
+      familyName: "Оила $stamp",
+      login: "vyhod-$stamp@example.com",
+      name: "Папа",
+      password: "parol12345",
+    );
+    expect(FamilyServer.isSignedIn, true);
+
+    // Устройство уже с кем-то сверялось.
+    appStateSettings["lastSynced"] = DateTime(2026, 8, 1).toString();
+    await sharedPreferences.setString("dateOfLastSyncedWithClient",
+        '{"other-device":"2026-08-01T10:00:00.000"}');
+
+    await FamilyServer.signOut();
+
+    expect(FamilyServer.isSignedIn, false);
+    expect(FamilyServer.token, "");
+    expect(FamilyServer.currentAccountId, "",
+        reason: "остался счёт прежнего работника");
+    expect(appStateSettings["lastSynced"], null,
+        reason: "осталась отметка последнего обмена");
+    expect(sharedPreferences.getString("dateOfLastSyncedWithClient"), null,
+        reason: "остались отметки сверки с чужими устройствами");
+  }, skip: serverUrl.isEmpty ? "SERVER_URL не задан" : false);
+
+  // Код приглашения — это то, что главный диктует родным. Раньше он приходил
+  // только в ответе на регистрацию, а приложение хранит пришедшее: после
+  // повторного входа код затирался пустой строкой, и позвать кого-то было уже
+  // нечем — узнать его было неоткуда.
+  test("код приглашения не теряется после повторного входа", () async {
+    final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
+    final String login = "kod-$stamp@example.com";
+
+    final FamilySession registered = await FamilyServer.registerFamily(
+      serverUrl: serverUrl,
+      familyName: "Оила $stamp",
+      login: login,
+      name: "Папа",
+      password: "parol12345",
+    );
+    expect(registered.joinCode.isNotEmpty, true);
+
+    await FamilyServer.signOut();
+
+    final FamilySession again = await FamilyServer.login(
+        serverUrl: serverUrl, login: login, password: "parol12345");
+    expect(again.joinCode, registered.joinCode,
+        reason: "при повторном входе главному не вернули код приглашения");
+    expect(appStateSettings["familyServerJoinCode"], registered.joinCode,
+        reason: "приложение затёрло сохранённый код приглашения");
+
+    // По этому коду действительно можно прийти — значит показывать его есть
+    // смысл, а не просто хранить строку.
+    await FamilyServer.requestAccess(
+      serverUrl: serverUrl,
+      joinCode: again.joinCode,
+      login: "rodnya-$stamp@example.com",
+      name: "Далер",
+      password: "parol12345",
+    );
+
+    await FamilyServer.signOut();
+  }, skip: serverUrl.isEmpty ? "SERVER_URL не задан" : false);
+
+  // Код приглашения диктуют вслух, поэтому в нём оказываются пробелы и
+  // дефисы. Верный код с пробелом посередине раньше давал «семья не найдена».
+  test("код приглашения принимается, как бы его ни записали", () async {
+    final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
+
+    final FamilySession owner = await FamilyServer.registerFamily(
+      serverUrl: serverUrl,
+      familyName: "Оила $stamp",
+      login: "zapis-$stamp@example.com",
+      name: "Папа",
+      password: "parol12345",
+    );
+    final String code = owner.joinCode;
+    await FamilyServer.signOut();
+
+    final Map<String, String> written = {
+      "строчными": code.toLowerCase(),
+      "с пробелом посередине": code.substring(0, 4) + " " + code.substring(4),
+      "через дефис": code.substring(0, 4) + "-" + code.substring(4),
+    };
+
+    int index = 0;
+    for (final MapEntry<String, String> entry in written.entries) {
+      index++;
+      await FamilyServer.requestAccess(
+        serverUrl: serverUrl,
+        joinCode: entry.value,
+        login: "zapis-$stamp-$index@example.com",
+        name: "Далер",
+        password: "parol12345",
+      );
+      await FamilyServer.signOut();
+    }
+  }, skip: serverUrl.isEmpty ? "SERVER_URL не задан" : false);
+
+  // Пароль меняют в том числе потому, что до устройства кто-то добрался.
+  // Тогда доступ по прежнему токену обязан оборваться сразу, а не через месяц,
+  // — но само устройство, за которым пароль и меняли, должно продолжать
+  // работать: сервер выдаёт ему новый токен взамен оборванного.
+  test("смена пароля обрывает прежний доступ, но не свой", () async {
+    final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
+    final String login = "smena-$stamp@example.com";
+
+    await FamilyServer.registerFamily(
+      serverUrl: serverUrl,
+      familyName: "Оила $stamp",
+      login: login,
+      name: "Папа",
+      password: "parol12345",
+    );
+
+    // Запоминаем токен, который был до смены: это и есть «чужой» токен с
+    // уведённого устройства.
+    final String tokenBefore = FamilyServer.token;
+    expect(tokenBefore.isNotEmpty, true);
+
+    await FamilyServer.changePassword("parol12345", "novyparol123");
+
+    // Это устройство продолжает работать: токен подменился на свежий.
+    expect(FamilyServer.token != tokenBefore, true,
+        reason: "сервер не выдал новый токен взамен оборванного");
+    expect((await FamilyServer.members()).isNotEmpty, true);
+
+    // А прежний токен больше не принимается. Подставляем его обратно и ждём
+    // отказа: именно так повёл бы себя тот, у кого устройство осталось.
+    final String tokenAfter = FamilyServer.token;
+    appStateSettings["familyServerToken"] = tokenBefore;
+    await expectLater(
+      FamilyServer.members(),
+      throwsA(isA<FamilyServerException>()),
+      reason: "токен, выписанный до смены пароля, всё ещё работает",
+    );
+
+    appStateSettings["familyServerToken"] = tokenAfter;
+    await FamilyServer.signOut();
   }, skip: serverUrl.isEmpty ? "SERVER_URL не задан" : false);
 }

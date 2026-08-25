@@ -169,19 +169,44 @@ class PersonTotals {
   int count = 0;
 }
 
+// Итоги по одному делу. Выданное руководителем держим отдельно от выручки: это
+// не заработок бизнеса, а оборотные деньги. Сложи их вместе — и отчёт покажет
+// доход там, где дело ничего не заработало.
+class AccountTotals {
+  double given = 0;
+  double returned = 0;
+  double income = 0;
+  double expense = 0;
+  int count = 0;
+
+  // Сколько из выданного ещё не потрачено. Главное число для руководителя:
+  // выданное плюс заработанное минус потраченное и сданное обратно.
+  double get remaining => given + income - expense - returned;
+}
+
 class DashboardTotals {
   DashboardTotals({
     required this.income,
     required this.expense,
+    required this.given,
+    required this.returned,
     required this.count,
     required this.byPerson,
+    required this.byAccount,
     required this.expenseByCategory,
   });
 
   final double income;
   final double expense;
+
+  // Выдано руководителем на дела и сдано им обратно. Это движение денег между
+  // своими счетами, а не доход и расход: бизнес их не заработал и не потратил.
+  final double given;
+  final double returned;
+
   final int count;
   final Map<String, PersonTotals> byPerson;
+  final Map<String, AccountTotals> byAccount;
   final Map<String, double> expenseByCategory;
 
   double get net => income - expense;
@@ -190,38 +215,88 @@ class DashboardTotals {
       List<Transaction> transactions, AllWallets allWallets) {
     double income = 0;
     double expense = 0;
+    double given = 0;
+    double returned = 0;
     final Map<String, PersonTotals> byPerson = {};
+    final Map<String, AccountTotals> byAccount = {};
     final Map<String, double> expenseByCategory = {};
 
+    // Перевод между счетами лежит в базе двумя операциями, и ссылка есть только
+    // у одной из них — у той, откуда деньги ушли. Чтобы найти вторую сторону с
+    // любого конца, заводим указатель в обратную сторону.
+    final Map<String, Transaction> pointingAt = {};
     for (Transaction transaction in transactions) {
-      // Перевод между своими счетами денег не прибавляет и не убавляет, а в
-      // базе это две обычные операции. Считая их, сводка показывала бы доход и
-      // расход, которых не было.
-      if (transaction.categoryFk == balanceCorrectionCategoryPk) continue;
+      final String? paired = transaction.pairedTransactionFk;
+      if (paired != null) pointingAt[paired] = transaction;
+    }
 
+    String accountOfWallet(String walletPk) {
+      final TransactionWallet? wallet = allWallets.indexedByPk[walletPk];
+      if (wallet == null) return walletPk;
+      return (wallet.mainWalletPk ?? "").isEmpty
+          ? wallet.walletPk
+          : wallet.mainWalletPk!;
+    }
+
+    for (Transaction transaction in transactions) {
       // Счета бывают в разных валютах, а складывать нужно в одной — иначе
       // тысяча сомони и тысяча долларов дадут две тысячи чего-то.
-      final double amount = (transaction.amount *
-              amountRatioToPrimaryCurrencyGivenPk(
-                  allWallets, transaction.walletFk))
-          .abs();
+      final double signed = transaction.amount *
+          amountRatioToPrimaryCurrencyGivenPk(allWallets, transaction.walletFk);
+      final double amount = signed.abs();
+
+      final String business = accountOfWallet(transaction.walletFk);
+      final AccountTotals account =
+          byAccount.putIfAbsent(business, () => AccountTotals());
+
+      if (transaction.categoryFk == balanceCorrectionCategoryPk) {
+        // Вторая сторона перевода: либо на неё ссылается эта операция, либо
+        // она ссылается на эту.
+        final String? paired = transaction.pairedTransactionFk;
+        final Transaction? counterpart = paired != null
+            ? transactions
+                .where((other) => other.transactionPk == paired)
+                .firstOrNull
+            : pointingAt[transaction.transactionPk];
+
+        // Пары нет — это поправка остатка, а не перевод. Ею выставляют
+        // начальный баланс счёта, деньгами она не двигает.
+        if (counterpart == null) continue;
+
+        // Перекладывание внутри своего дела — из кассы на карту — деньгами
+        // дела не двигает. Ни доходом, ни выдачей это не считается.
+        if (accountOfWallet(counterpart.walletFk) == business) continue;
+
+        // Пришло снаружи — руководитель выдал на дело. Ушло наружу — работник
+        // сдал выручку обратно.
+        if (signed > 0) {
+          given += amount;
+          account.given += amount;
+        } else {
+          returned += amount;
+          account.returned += amount;
+        }
+        continue;
+      }
 
       // Операции, заведённые до подключения сервера, автора не имеют — держим их
       // отдельной строкой, а не приписываем кому-то из родных.
-      final String person =
-          (transaction.transactionOwnerEmail ?? "").isEmpty
-              ? ""
-              : transaction.transactionOwnerEmail!;
+      final String person = (transaction.transactionOwnerEmail ?? "").isEmpty
+          ? ""
+          : transaction.transactionOwnerEmail!;
       final PersonTotals totals =
           byPerson.putIfAbsent(person, () => PersonTotals());
       totals.count += 1;
+      account.count += 1;
 
       if (transaction.income) {
         income += amount;
         totals.income += amount;
+        account.income += amount;
       } else {
         expense += amount;
         totals.expense += amount;
+        account.expense += amount;
         expenseByCategory[transaction.categoryFk] =
             (expenseByCategory[transaction.categoryFk] ?? 0) + amount;
       }
@@ -230,8 +305,11 @@ class DashboardTotals {
     return DashboardTotals(
       income: income,
       expense: expense,
+      given: given,
+      returned: returned,
       count: byPerson.values.fold(0, (sum, person) => sum + person.count),
       byPerson: byPerson,
+      byAccount: byAccount,
       expenseByCategory: expenseByCategory,
     );
   }
@@ -251,9 +329,9 @@ class DashboardBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<MapEntry<String, PersonTotals>> people =
-        current.byPerson.entries.toList()
-          ..sort((a, b) => b.value.expense.compareTo(a.value.expense));
+    final List<MapEntry<String, PersonTotals>> people = current.byPerson.entries
+        .toList()
+      ..sort((a, b) => b.value.expense.compareTo(a.value.expense));
 
     final List<MapEntry<String, double>> categories =
         current.expenseByCategory.entries.toList()
@@ -261,68 +339,107 @@ class DashboardBody extends StatelessWidget {
 
     final AllWallets allWallets = Provider.of<AllWallets>(context);
 
+    // Дела по обороту: у кого больше движения, тот и выше. Считаем по всему
+    // вместе — и по выданному, и по заработанному, и по потраченному, — иначе
+    // дело, которое только тратит выданное, оказалось бы внизу списка.
+    final List<MapEntry<String, AccountTotals>> businesses =
+        current.byAccount.entries.toList()
+          ..sort((a, b) => (b.value.given + b.value.income + b.value.expense)
+              .compareTo(a.value.given + a.value.income + a.value.expense));
+
     return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 10),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 10),
+        DashboardAmountRow(
+          label: "income".tr(),
+          amount: current.income,
+          previousAmount: previous.income,
+          allWallets: allWallets,
+          positiveIsGood: true,
+        ),
+        DashboardAmountRow(
+          label: "expense".tr(),
+          amount: current.expense,
+          previousAmount: previous.expense,
+          allWallets: allWallets,
+          positiveIsGood: false,
+        ),
+        DashboardAmountRow(
+          label: "net-total".tr(),
+          amount: current.net,
+          previousAmount: previous.net,
+          allWallets: allWallets,
+          positiveIsGood: true,
+        ),
+        // Выданное на дела и сданное обратно — не доход и не расход, а
+        // перекладывание своих же денег. Показываем отдельными строками и
+        // только когда такое движение было: у семьи, где деньги никто никому
+        // не выдаёт, эти строки только мешали бы.
+        if (current.given != 0 || previous.given != 0)
           DashboardAmountRow(
-            label: "income".tr(),
-            amount: current.income,
-            previousAmount: previous.income,
+            label: "given-by-owner".tr(),
+            amount: current.given,
+            previousAmount: previous.given,
             allWallets: allWallets,
             positiveIsGood: true,
           ),
+        if (current.returned != 0 || previous.returned != 0)
           DashboardAmountRow(
-            label: "expense".tr(),
-            amount: current.expense,
-            previousAmount: previous.expense,
-            allWallets: allWallets,
-            positiveIsGood: false,
-          ),
-          DashboardAmountRow(
-            label: "net-total".tr(),
-            amount: current.net,
-            previousAmount: previous.net,
+            label: "returned-to-owner".tr(),
+            amount: current.returned,
+            previousAmount: previous.returned,
             allWallets: allWallets,
             positiveIsGood: true,
           ),
+        if (businesses.length > 1) ...[
           const SizedBox(height: 15),
-          DashboardSectionTitle(title: "by-member".tr()),
-          if (people.isEmpty)
-            DashboardEmpty(text: "no-transactions-found".tr())
-          else
-            for (MapEntry<String, PersonTotals> person in people)
-              PersonSpendingRow(
-                name: person.key.isEmpty ? "unknown-member".tr() : person.key,
-                totals: person.value,
-                shareOfTotal: current.expense <= 0
-                    ? 0
-                    : person.value.expense / current.expense,
-                allWallets: allWallets,
-              ),
-          const SizedBox(height: 15),
-          DashboardSectionTitle(title: "spending-by-category".tr()),
-          if (categories.isEmpty)
-            DashboardEmpty(text: "no-transactions-found".tr())
-          else
-            SizedBox(
-              height: 275,
-              child: PieChartWrapper(
-                pieChartDisplayStateKey: GlobalKey<PieChartDisplayState>(),
-                data: [
-                  for (MapEntry<String, double> category in categories)
-                    if (categoriesByPk[category.key] != null)
-                      CategoryWithTotal(
-                        category: categoriesByPk[category.key]!,
-                        total: category.value,
-                      )
-                ],
-                totalSpent: current.expense,
-                setSelectedCategory: (categoryPk, category) {},
-              ),
+          DashboardSectionTitle(title: "by-business".tr()),
+          for (MapEntry<String, AccountTotals> business in businesses)
+            BusinessRow(
+              name: allWallets.indexedByPk[business.key]?.name ??
+                  "unknown-member".tr(),
+              totals: business.value,
+              allWallets: allWallets,
             ),
-          const SizedBox(height: 25),
         ],
+        const SizedBox(height: 15),
+        DashboardSectionTitle(title: "by-member".tr()),
+        if (people.isEmpty)
+          DashboardEmpty(text: "no-transactions-found".tr())
+        else
+          for (MapEntry<String, PersonTotals> person in people)
+            PersonSpendingRow(
+              name: person.key.isEmpty ? "unknown-member".tr() : person.key,
+              totals: person.value,
+              shareOfTotal: current.expense <= 0
+                  ? 0
+                  : person.value.expense / current.expense,
+              allWallets: allWallets,
+            ),
+        const SizedBox(height: 15),
+        DashboardSectionTitle(title: "spending-by-category".tr()),
+        if (categories.isEmpty)
+          DashboardEmpty(text: "no-transactions-found".tr())
+        else
+          SizedBox(
+            height: 275,
+            child: PieChartWrapper(
+              pieChartDisplayStateKey: GlobalKey<PieChartDisplayState>(),
+              data: [
+                for (MapEntry<String, double> category in categories)
+                  if (categoriesByPk[category.key] != null)
+                    CategoryWithTotal(
+                      category: categoriesByPk[category.key]!,
+                      total: category.value,
+                    )
+              ],
+              totalSpent: current.expense,
+              setSelectedCategory: (categoryPk, category) {},
+            ),
+          ),
+        const SizedBox(height: 25),
+      ],
     );
   }
 }
@@ -349,7 +466,8 @@ class DashboardEmpty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 8),
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 8),
       child: TextFont(
           text: text, fontSize: 14, textColor: getColor(context, "textLight")),
     );
@@ -407,7 +525,8 @@ class DashboardChangeLabel extends StatelessWidget {
           text: "—", fontSize: 14, textColor: getColor(context, "textLight"));
     }
 
-    final double change = (amount - previousAmount) / previousAmount.abs() * 100;
+    final double change =
+        (amount - previousAmount) / previousAmount.abs() * 100;
     final bool isGood = positiveIsGood ? change >= 0 : change <= 0;
 
     return TextFont(
@@ -421,9 +540,137 @@ class DashboardChangeLabel extends StatelessWidget {
   }
 }
 
-
 // Строка человека с полоской доли: числа рядом друг с другом сравнивать трудно,
 // а по длине полосок сразу видно, на кого уходит больше.
+// Строка одного дела в сводке руководителя: сколько ему выдали, сколько оно
+// заработало и потратило, и сколько из выданного осталось.
+//
+// Четыре числа, а не два, потому что выданное — не заработок: сложи их вместе,
+// и отчёт покажет доход там, где дело ничего не заработало.
+class BusinessRow extends StatelessWidget {
+  const BusinessRow({
+    required this.name,
+    required this.totals,
+    required this.allWallets,
+    super.key,
+  });
+
+  final String name;
+  final AccountTotals totals;
+  final AllWallets allWallets;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 5),
+      child: Container(
+        padding: const EdgeInsetsDirectional.all(13),
+        decoration: BoxDecoration(
+          color: getColor(context, "lightDarkAccentHeavyLight"),
+          borderRadius: BorderRadiusDirectional.circular(15),
+          boxShadow: boxShadowCheck(boxShadowGeneral(context)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextFont(
+                    text: name,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 1,
+                  ),
+                ),
+                TextFont(
+                  text: convertToMoney(allWallets, totals.remaining),
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  textColor: getColor(context,
+                      totals.remaining < 0 ? "expenseAmount" : "incomeAmount"),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            TextFont(
+              text: "remaining-of-given".tr(),
+              fontSize: 13,
+              textColor: getColor(context, "textLight"),
+            ),
+            const SizedBox(height: 8),
+            if (totals.given != 0)
+              BusinessAmountLine(
+                label: "given-by-owner".tr(),
+                amount: totals.given,
+                allWallets: allWallets,
+              ),
+            BusinessAmountLine(
+              label: "income".tr(),
+              amount: totals.income,
+              allWallets: allWallets,
+              colorKey: "incomeAmount",
+            ),
+            BusinessAmountLine(
+              label: "expense".tr(),
+              amount: totals.expense,
+              allWallets: allWallets,
+              colorKey: "expenseAmount",
+            ),
+            if (totals.returned != 0)
+              BusinessAmountLine(
+                label: "returned-to-owner".tr(),
+                amount: totals.returned,
+                allWallets: allWallets,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class BusinessAmountLine extends StatelessWidget {
+  const BusinessAmountLine({
+    required this.label,
+    required this.amount,
+    required this.allWallets,
+    this.colorKey,
+    super.key,
+  });
+
+  final String label;
+  final double amount;
+  final AllWallets allWallets;
+  final String? colorKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextFont(
+              text: label,
+              fontSize: 14,
+              textColor: getColor(context, "textLight"),
+              maxLines: 1,
+            ),
+          ),
+          TextFont(
+            text: convertToMoney(allWallets, amount),
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            textColor: colorKey == null ? null : getColor(context, colorKey!),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class PersonSpendingRow extends StatelessWidget {
   const PersonSpendingRow({
     required this.name,
@@ -441,7 +688,8 @@ class PersonSpendingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 5),
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 5),
       child: Container(
         padding: const EdgeInsetsDirectional.all(13),
         decoration: BoxDecoration(

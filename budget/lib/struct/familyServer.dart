@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:http/http.dart' as http;
 
@@ -30,6 +31,7 @@ class FamilySession {
     required this.role,
     this.joinCode = "",
     this.recoveryCode = "",
+    this.accountId = "",
   });
 
   final String token;
@@ -44,6 +46,11 @@ class FamilySession {
   // его неоткуда — на сервере лежит только хеш.
   final String recoveryCode;
 
+  // Счёт бизнеса, за которым закреплён работник: он пришёл по коду этого счёта
+  // и работает только в нём. Пусто у руководителя и у того, кого позвали общим
+  // кодом семьи, — эти видят все дела.
+  final String accountId;
+
   factory FamilySession.fromResponse(Map<String, dynamic> body) {
     final Map<String, dynamic> user = body["user"] ?? {};
     return FamilySession(
@@ -55,6 +62,7 @@ class FamilySession {
       role: user["role"]?.toString() ?? "member",
       joinCode: body["joinCode"]?.toString() ?? "",
       recoveryCode: body["recoveryCode"]?.toString() ?? "",
+      accountId: user["accountId"]?.toString() ?? "",
     );
   }
 }
@@ -88,6 +96,35 @@ class FamilyMember {
         name: json["name"]?.toString() ?? "",
         role: json["role"]?.toString() ?? "member",
         status: json["status"]?.toString() ?? "active",
+      );
+}
+
+// Счёт бизнеса на сервере. У каждого свой код приглашения: работник вводит его
+// при регистрации и оказывается закреплён за этим делом, а не за семьёй вообще.
+//
+// Подсчета, которые работник заводит внутри своего счёта, сюда не попадают:
+// они живут только в приложении. Здесь только главные счета — те, у которых
+// есть код.
+class FamilyAccount {
+  FamilyAccount({
+    required this.id,
+    required this.name,
+    this.joinCode = "",
+  });
+
+  // id совпадает с walletPk счёта в базе приложения: обе стороны говорят об
+  // одном счёте одним именем.
+  final String id;
+  final String name;
+
+  // Пусто у работника: код от дела показывается только руководителю, звать в
+  // чужое дело не работнику.
+  final String joinCode;
+
+  factory FamilyAccount.fromJson(Map<String, dynamic> json) => FamilyAccount(
+        id: json["id"]?.toString() ?? "",
+        name: json["name"]?.toString() ?? "",
+        joinCode: json["joinCode"]?.toString() ?? "",
       );
 }
 
@@ -191,7 +228,8 @@ class AttachmentList {
     final List<dynamic> raw = json["attachments"] ?? [];
     return AttachmentList(
       items: raw
-          .map((entry) => StoredAttachment.fromJson(entry as Map<String, dynamic>))
+          .map((entry) =>
+              StoredAttachment.fromJson(entry as Map<String, dynamic>))
           .toList(),
       usedBytes: (json["usedBytes"] as num?)?.toInt() ?? 0,
     );
@@ -228,6 +266,16 @@ class FamilyServer {
 
   static String get currentUserRole =>
       (appStateSettings["familyServerRole"] ?? "").toString();
+
+  // Счёт бизнеса вошедшего работника. Пусто у руководителя и у позванного общим
+  // кодом семьи: они работают со всеми делами, а не с одним.
+  static String get currentAccountId =>
+      (appStateSettings["familyServerAccountId"] ?? "").toString();
+
+  // Закреплён ли вошедший за одним делом. От этого зависит, что ему показывать
+  // и куда ложатся его записи.
+  static bool get isBoundToAccount =>
+      isSignedIn && !isOwner && currentAccountId.isNotEmpty;
 
   static String get currentUserId =>
       (appStateSettings["familyServerUserId"] ?? "").toString();
@@ -303,8 +351,8 @@ class FamilyServer {
 
     if (response.statusCode == 202) return false;
 
-    final FamilySession session =
-        FamilySession.fromResponse(json.decode(utf8.decode(response.bodyBytes)));
+    final FamilySession session = FamilySession.fromResponse(
+        json.decode(utf8.decode(response.bodyBytes)));
     await _storeSession(session, normalized);
     return true;
   }
@@ -341,7 +389,8 @@ class FamilyServer {
         "GET", "transactions/${Uri.encodeComponent(transactionPk)}/comments");
     final List<dynamic> raw = body?["comments"] ?? [];
     return raw
-        .map((entry) => TransactionComment.fromJson(entry as Map<String, dynamic>))
+        .map((entry) =>
+            TransactionComment.fromJson(entry as Map<String, dynamic>))
         .toList();
   }
 
@@ -363,7 +412,8 @@ class FamilyServer {
     final dynamic body = await _request("GET", "comments/unread");
     final List<dynamic> raw = body?["comments"] ?? [];
     return raw
-        .map((entry) => TransactionComment.fromJson(entry as Map<String, dynamic>))
+        .map((entry) =>
+            TransactionComment.fromJson(entry as Map<String, dynamic>))
         .toList();
   }
 
@@ -393,7 +443,16 @@ class FamilyServer {
     });
   }
 
+  // Выход с устройства. Кроме самой сессии убираем отметки обмена: они говорят,
+  // до какого момента это устройство уже сверилось с чужими файлами. Оставь мы
+  // их — следующий вход, хоть в ту же семью, хоть в другую, посчитал бы часть
+  // чужих правок уже применёнными и не забрал бы их.
+  //
+  // Записи из базы здесь не трогаем: решает человек, а не этот метод. Спрашивает
+  // об этом экран выхода.
   static Future<void> signOut() async {
+    await sharedPreferences.remove("dateOfLastSyncedWithClient");
+    appStateSettings["lastSynced"] = null;
     await _storeSession(null, "");
   }
 
@@ -456,9 +515,8 @@ class FamilyServer {
   // Курсы Нацбанка приходят через свой сервер: сайт банка не отдаёт заголовок
   // доступа, и в браузере прямой запрос к нему блокируется.
   static Future<List<int>> nationalBankRates() async {
-    final http.Response response = await _send(
-        "GET", "exchange-rates/national-bank",
-        expectJson: false);
+    final http.Response response =
+        await _send("GET", "exchange-rates/national-bank", expectJson: false);
     return response.bodyBytes;
   }
 
@@ -472,12 +530,27 @@ class FamilyServer {
 
   // Свой пароль меняется только со старым в руках: иначе тот, кто дорвался до
   // чужого открытого приложения, забрал бы учётную запись себе.
+  //
+  // Сервер обрывает все токены, выписанные до смены пароля, и возвращает
+  // взамен новый. Его надо сохранить сразу: со старым это же устройство при
+  // следующем запросе получило бы отказ и вышло из семьи, хотя пароль меняли
+  // как раз за ним. Остальные устройства переспросят пароль — так и задумано.
   static Future<void> changePassword(
       String currentPassword, String newPassword) async {
-    await _request("POST", "me/password", body: {
+    final dynamic body = await _request("POST", "me/password", body: {
       "currentPassword": currentPassword,
       "newPassword": newPassword,
     });
+
+    final String freshToken =
+        (body as Map<String, dynamic>)["token"]?.toString() ?? "";
+    if (freshToken.isEmpty) return;
+
+    // Обновляем только сам токен, а не всю сессию целиком: в ответе на смену
+    // пароля нет ни кода приглашения, ни кода восстановления, и запись сессии
+    // поверх затёрла бы их пустыми строками.
+    await updateSettings("familyServerToken", freshToken,
+        updateGlobalState: false);
   }
 
   // Забытый пароль клиента задаёт главный: почты у клиента может и не быть.
@@ -485,6 +558,48 @@ class FamilyServer {
       String userId, String newPassword) async {
     await _request("POST", "family/members/$userId/password",
         body: {"newPassword": newPassword});
+  }
+
+  // Счета бизнесов. Руководителю приходят все со своими кодами приглашения,
+  // работнику — только его, и без кода.
+  static Future<List<FamilyAccount>> accounts() async {
+    final dynamic body = await _request("GET", "accounts");
+    final List<dynamic> raw = (body as Map<String, dynamic>)["accounts"] ?? [];
+    return [
+      for (final dynamic item in raw)
+        FamilyAccount.fromJson(item as Map<String, dynamic>)
+    ];
+  }
+
+  // Открывает счёт на сервере и получает его код приглашения. Идентификатор —
+  // walletPk счёта в базе приложения: свой сервер не выдумывает, иначе стороны
+  // говорили бы об одном счёте разными именами.
+  //
+  // Повторный вызов с тем же идентификатором второй счёт не заводит и
+  // возвращает прежний код — это нужно, когда связь оборвалась на полпути и
+  // приложение повторяет запрос.
+  static Future<FamilyAccount> createAccount(
+      String walletPk, String name) async {
+    final dynamic body = await _request("POST", "accounts",
+        body: {"id": walletPk, "name": name});
+    return FamilyAccount.fromJson(body as Map<String, dynamic>);
+  }
+
+  static Future<void> renameAccount(String walletPk, String name) async {
+    await _request("POST", "accounts/${Uri.encodeComponent(walletPk)}/name",
+        body: {"name": name});
+  }
+
+  // Выдаёт счёту новый код. Нужен, когда прежний разошёлся дальше, чем
+  // следовало: уже работающих он не трогает, но прийти по старому нельзя.
+  static Future<FamilyAccount> replaceAccountCode(String walletPk) async {
+    final dynamic body = await _request(
+        "POST", "accounts/${Uri.encodeComponent(walletPk)}/code");
+    return FamilyAccount.fromJson(body as Map<String, dynamic>);
+  }
+
+  static Future<void> deleteAccount(String walletPk) async {
+    await _request("DELETE", "accounts/${Uri.encodeComponent(walletPk)}");
   }
 
   static Future<AttachmentList> attachments() async {
@@ -520,8 +635,8 @@ class FamilyServer {
     final http.Response response = await _send("POST", path,
         body: payload, overrideBaseUrl: normalized, withAuth: false);
 
-    final FamilySession session =
-        FamilySession.fromResponse(json.decode(utf8.decode(response.bodyBytes)));
+    final FamilySession session = FamilySession.fromResponse(
+        json.decode(utf8.decode(response.bodyBytes)));
     await _storeSession(session, normalized);
     return session;
   }
@@ -566,8 +681,8 @@ class FamilyServer {
 
     http.Response response;
     try {
-      response =
-          await http.Response.fromStream(await request.send()).timeout(_timeout);
+      response = await http.Response.fromStream(await request.send())
+          .timeout(_timeout);
     } catch (e) {
       throw FamilyServerException("Сервер недоступен: $e");
     }
@@ -610,6 +725,7 @@ class FamilyServer {
     appStateSettings["familyServerName"] = session?.name ?? "";
     appStateSettings["familyServerRole"] = session?.role ?? "";
     appStateSettings["familyServerJoinCode"] = session?.joinCode ?? "";
+    appStateSettings["familyServerAccountId"] = session?.accountId ?? "";
     appStateSettings["familyServerRecoveryCode"] = session?.recoveryCode ?? "";
     await updateSettings("familyServerFamilyId", session?.familyId ?? "",
         updateGlobalState: true);

@@ -150,4 +150,161 @@ void main() {
     // Курс неизвестен — берём один к одному, но сумма не теряется.
     expect(totals.expense, closeTo(100, 0.001));
   });
+
+  group("выданное руководителем и заработанное — разные деньги", () {
+    test("выдача на дело не считается доходом дела", () {
+      // Руководитель выдал 100 в кафе: пара связанных операций.
+      final DashboardTotals totals = DashboardTotals.from([
+        move(pk: "in", amount: 100, walletFk: "cafe"),
+        move(pk: "out", amount: -100, walletFk: "boss", pairedTo: "in"),
+        // Кафе потратило 30 и заработало 50.
+        operation(amount: -30, income: false, walletFk: "cafe"),
+        operation(amount: 50, income: true, walletFk: "cafe"),
+      ], businessWallets());
+
+      expect(totals.given, closeTo(100, 0.001));
+      // Доход — только выручка. Выданное сюда попасть не должно.
+      expect(totals.income, closeTo(50, 0.001));
+      expect(totals.expense, closeTo(30, 0.001));
+
+      final AccountTotals cafe = totals.byAccount["cafe"]!;
+      expect(cafe.given, closeTo(100, 0.001));
+      expect(cafe.income, closeTo(50, 0.001));
+      expect(cafe.expense, closeTo(30, 0.001));
+      // Остаток: выдали 100, заработали 50, потратили 30.
+      expect(cafe.remaining, closeTo(120, 0.001));
+      // В счёт операций идут только настоящие доходы и расходы.
+      expect(cafe.count, 2);
+    });
+
+    test("сданное руководителю считается отдельной строкой", () {
+      final DashboardTotals totals = DashboardTotals.from([
+        move(pk: "back", amount: -40, walletFk: "cafe", pairedTo: "got"),
+        move(pk: "got", amount: 40, walletFk: "boss"),
+      ], businessWallets());
+
+      expect(totals.returned, closeTo(40, 0.001));
+      expect(totals.income, closeTo(0, 0.001));
+      expect(totals.expense, closeTo(0, 0.001));
+      expect(totals.byAccount["cafe"]!.returned, closeTo(40, 0.001));
+    });
+
+    test("перекладывание внутри своего дела не считается ничем", () {
+      // Из кафе в его же кассу. Денег у дела не прибавилось и не убавилось.
+      final DashboardTotals totals = DashboardTotals.from([
+        move(pk: "to-cash", amount: 70, walletFk: "cafe-cash"),
+        move(
+            pk: "from-cafe",
+            amount: -70,
+            walletFk: "cafe",
+            pairedTo: "to-cash"),
+      ], businessWallets());
+
+      expect(totals.given, closeTo(0, 0.001));
+      expect(totals.returned, closeTo(0, 0.001));
+      expect(totals.income, closeTo(0, 0.001));
+      expect(totals.expense, closeTo(0, 0.001));
+      expect(totals.byAccount["cafe"]!.remaining, closeTo(0, 0.001));
+    });
+
+    test("поправка остатка деньгами не двигает", () {
+      // Начальный баланс счёта: операция коррекции без пары.
+      final DashboardTotals totals = DashboardTotals.from([
+        move(pk: "start", amount: 6900, walletFk: "cafe"),
+      ], businessWallets());
+
+      expect(totals.given, closeTo(0, 0.001));
+      expect(totals.income, closeTo(0, 0.001));
+      expect(totals.byAccount["cafe"]!.given, closeTo(0, 0.001));
+    });
+
+    test("подсчёт складывается в своё дело, а не считается отдельным", () {
+      final DashboardTotals totals = DashboardTotals.from([
+        operation(amount: -25, income: false, walletFk: "cafe-cash"),
+        operation(amount: -15, income: false, walletFk: "cafe"),
+      ], businessWallets());
+
+      expect(totals.byAccount.containsKey("cafe-cash"), false,
+          reason: "подсчёт показан отдельным делом");
+      expect(totals.byAccount["cafe"]!.expense, closeTo(40, 0.001));
+    });
+
+    test("дела руководителя не смешиваются между собой", () {
+      final DashboardTotals totals = DashboardTotals.from([
+        move(pk: "in-cafe", amount: 100, walletFk: "cafe"),
+        move(
+            pk: "out-boss",
+            amount: -100,
+            walletFk: "boss",
+            pairedTo: "in-cafe"),
+        operation(amount: -30, income: false, walletFk: "cafe"),
+        operation(amount: -80, income: false, walletFk: "boss"),
+      ], businessWallets());
+
+      expect(totals.byAccount["cafe"]!.expense, closeTo(30, 0.001));
+      expect(totals.byAccount["boss"]!.expense, closeTo(80, 0.001));
+      expect(totals.byAccount["boss"]!.given, closeTo(0, 0.001));
+    });
+  });
 }
+
+// Деньги, выданные руководителем на дело, — не доход этого дела. Бизнес их не
+// заработал, ему дали оборотные средства. Сложи их с выручкой — и отчёт покажет
+// заработок там, где его не было.
+//
+// В базе выдача лежит парой связанных операций с категорией коррекции: одна
+// снимает деньги у руководителя, другая кладёт их на счёт дела.
+AllWallets businessWallets() {
+  final TransactionWallet boss = TransactionWallet(
+    walletPk: "boss",
+    name: "Руководитель",
+    dateCreated: DateTime(2026, 1, 1),
+    order: 0,
+    currency: "tjs",
+    decimals: 2,
+  );
+  final TransactionWallet cafe = TransactionWallet(
+    walletPk: "cafe",
+    name: "Кафе",
+    dateCreated: DateTime(2026, 1, 1),
+    order: 1,
+    currency: "tjs",
+    decimals: 2,
+  );
+  // Подсчёт внутри кафе: касса. Перекладывание между кафе и кассой — дело
+  // внутреннее, деньгами бизнеса оно не двигает.
+  final TransactionWallet cafeCash = TransactionWallet(
+    walletPk: "cafe-cash",
+    name: "Касса кафе",
+    dateCreated: DateTime(2026, 1, 1),
+    order: 2,
+    currency: "tjs",
+    decimals: 2,
+    mainWalletPk: "cafe",
+  );
+
+  return AllWallets(
+    list: [boss, cafe, cafeCash],
+    indexedByPk: {"boss": boss, "cafe": cafe, "cafe-cash": cafeCash},
+  );
+}
+
+Transaction move({
+  required String pk,
+  required double amount,
+  required String walletFk,
+  String? pairedTo,
+}) =>
+    Transaction(
+      transactionPk: pk,
+      name: "",
+      amount: amount,
+      note: "",
+      categoryFk: "0",
+      walletFk: walletFk,
+      dateCreated: DateTime(2026, 8, 1),
+      income: amount > 0,
+      paid: true,
+      skipPaid: false,
+      pairedTransactionFk: pairedTo,
+    );

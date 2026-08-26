@@ -1434,7 +1434,16 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                           // доход там, где его не было.
                           if (widget.wallet != null)
                             SliverToBoxAdapter(
-                              child: BusinessSummary(wallet: widget.wallet!),
+                              child: BusinessSummary(
+                                wallet: widget.wallet!,
+                                // Тот же период, что и у чисел выше: иначе на
+                                // одном экране доход был бы за месяц, а
+                                // остаток — за всё время.
+                                period: getDateTimeRangeForPassedSearchFilters(
+                                  cycleSettingsExtension: "",
+                                  selectedDateTimeRange: selectedDateTimeRange,
+                                ),
+                              ),
                             ),
                           // Код приглашения на это дело — здесь, а не только на
                           // странице правки счёта. Зайти в счёт и увидеть его

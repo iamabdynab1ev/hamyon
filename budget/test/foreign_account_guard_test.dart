@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/struct/businessAccounts.dart';
@@ -173,6 +174,39 @@ void main() {
 
     await db.deleteTransaction("chuzhaya");
     expect(await find("chuzhaya"), isNull);
+  });
+
+  test("отчёт за период берёт только записи этого периода", () async {
+    // Страница счёта показывает доход с расходом за выбранный период. Если
+    // выданное и остаток считать за всё время, числа на одном экране перестают
+    // сходиться друг с другом.
+    await db.into(db.transactions).insert(Transaction(
+          transactionPk: "staraya",
+          name: "",
+          amount: -70,
+          note: "",
+          categoryFk: "eda",
+          walletFk: "shop",
+          dateCreated: DateTime(2026, 6, 15),
+          income: false,
+          paid: true,
+          skipPaid: false,
+        ));
+
+    final List<Transaction> august = await db.watchTransactionsOfWallets(
+      ["shop"],
+      period: DateTimeRange(
+          start: DateTime(2026, 8, 1), end: DateTime(2026, 8, 31)),
+    ).first;
+    expect(august.any((t) => t.transactionPk == "staraya"), false,
+        reason: "июньская запись попала в августовский отчёт");
+    expect(august.any((t) => t.transactionPk == "svoya"), true,
+        reason: "августовская запись из отчёта пропала");
+
+    final List<Transaction> allTime =
+        await db.watchTransactionsOfWallets(["shop"]).first;
+    expect(allTime.length, august.length + 1,
+        reason: "без периода должны попасть все записи счёта");
   });
 
   test("чужие правки, приехавшие при обмене, запрет не трогает", () async {

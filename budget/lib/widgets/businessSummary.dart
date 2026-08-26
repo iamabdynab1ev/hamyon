@@ -19,9 +19,16 @@ import 'package:provider/provider.dart';
 // Считается по делу целиком: главный счёт и подсчета внутри него. Иначе
 // переложенное в кассу выглядело бы отдельным бизнесом.
 class BusinessSummary extends StatelessWidget {
-  const BusinessSummary({required this.wallet, super.key});
+  const BusinessSummary({required this.wallet, this.period, super.key});
 
   final TransactionWallet wallet;
+
+  // Период, выбранный на странице счёта. Пусто — считаем за всё время.
+  //
+  // Без него выходило вразнобой: доход с расходом страница показывала за
+  // выбранный месяц, а выданное и остаток — за всё время, и числа не сходились
+  // друг с другом на одном экране.
+  final DateTimeRange? period;
 
   @override
   Widget build(BuildContext context) {
@@ -34,8 +41,9 @@ class BusinessSummary extends StatelessWidget {
         allWallets.indexedByPk.values.toList(), accountPkOf(wallet));
 
     return StreamBuilder<List<Transaction>>(
-      stream: database
-          .watchTransactionsOfWallets([for (final w in parts) w.walletPk]),
+      stream: database.watchTransactionsOfWallets(
+          [for (final w in parts) w.walletPk],
+          period: period),
       builder: (context, snapshot) {
         final List<Transaction> operations = snapshot.data ?? [];
         if (operations.isEmpty) return const SizedBox.shrink();

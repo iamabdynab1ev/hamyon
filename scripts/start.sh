@@ -18,6 +18,19 @@ db_port=55433
 web_port=8000
 server_url="http://127.0.0.1:${HTTP_PORT}"
 
+# Журнал держим в проекте, а не в /tmp: /tmp вычищается при перезагрузке, и
+# разбираться с тем, что случилось ночью, оказывалось не по чему. Прежний
+# сдвигаем в сторону при каждом запуске — иначе он растёт без предела и однажды
+# заполнит диск молча.
+log_dir="$root/server/logs"
+log="$log_dir/server.log"
+mkdir -p "$log_dir"
+if [ -f "$log" ]; then
+  mv "$log" "$log.$(date +%Y%m%d-%H%M%S)"
+  # Держим пять последних: больше для разбора всё равно не открывают.
+  ls -1t "$log".* 2>/dev/null | tail -n +6 | xargs -r rm -f
+fi
+
 # Набор проверок заводит по нескольку семей за прогон, а на рабочем сервере
 # потолок — двадцать в час с адреса. У себя на машине это упирается в защиту
 # после третьего прогона подряд, и тесты падают не по делу. Поднимаем.
@@ -98,15 +111,15 @@ else
   PUBLIC_URL="${PUBLIC_URL:-$server_url}" \
   CORS_ORIGINS="${CORS_ORIGINS:-}" \
   GOOGLE_CLIENT_IDS="${GOOGLE_CLIENT_IDS:-}" \
-    setsid "$binary" > /tmp/hamyon-server.log 2>&1 < /dev/null &
+    setsid "$binary" > "$log" 2>&1 < /dev/null &
   printf "  запускаю"
   for _ in $(seq 20); do
     if curl -sf -m 2 "$server_url/health" >/dev/null 2>&1; then echo " — готов"; break; fi
     printf "."; sleep 1
   done
   curl -sf -m 2 "$server_url/health" >/dev/null || {
-    echo; echo "  не поднялся, смотри /tmp/hamyon-server.log" >&2
-    tail -5 /tmp/hamyon-server.log >&2; exit 1; }
+    echo; echo "  не поднялся, смотри $log" >&2
+    tail -5 "$log" >&2; exit 1; }
 fi
 
 echo "Приложение"
@@ -155,6 +168,8 @@ cat <<EOF
   Приложение   http://127.0.0.1:${web_port}
   Сервер       ${server_url}
   База         http://127.0.0.1:${PGADMIN_PORT}   вход ${PGADMIN_EMAIL}
+  Журнал       ${log}
 
 Остановить всё:  ./scripts/stop.sh
+Снять копию:     ./scripts/backup.sh
 EOF

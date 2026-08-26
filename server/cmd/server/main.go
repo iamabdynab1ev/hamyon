@@ -34,6 +34,14 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	// Настройки, безобидные у себя на компьютере и опасные на сервере с
+	// доменом, обычно переносят как есть — «работало же». Говорим вслух при
+	// каждом запуске: запретить их нельзя, бывают и оправданные случаи, а
+	// промолчать значит дать им уехать в работу незамеченными.
+	for _, warning := range cfg.Warnings() {
+		log.Warn("небезопасная настройка для сервера, открытого наружу", "что", warning)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 

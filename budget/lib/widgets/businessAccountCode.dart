@@ -48,7 +48,7 @@ class _BusinessAccountCodeState extends State<BusinessAccountCode> {
 
   Future<void> loadCode() async {
     try {
-      final List<FamilyAccount> accounts = await FamilyServer.accounts();
+      final List<FamilyAccount> accounts = await accountsCached();
       String found = "";
       for (final FamilyAccount account in accounts) {
         if (account.id == widget.wallet.walletPk) found = account.joinCode;
@@ -72,6 +72,8 @@ class _BusinessAccountCodeState extends State<BusinessAccountCode> {
     try {
       final FamilyAccount account =
           await FamilyServer.replaceAccountCode(widget.wallet.walletPk);
+      // Код только что изменился — запомненный список устарел.
+      forgetAccounts();
       if (mounted) setState(() => joinCode = account.joinCode);
     } catch (error) {
       openSnackbar(SnackbarMessage(

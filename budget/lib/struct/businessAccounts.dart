@@ -78,6 +78,43 @@ bool canWriteToWallet(TransactionWallet? wallet) {
   return accountPkOf(wallet) == FamilyServer.currentAccountId;
 }
 
+// Список дел, взятый с сервера, и когда он взят.
+//
+// Карточка счёта спрашивает его при каждом открытии, чтобы показать код
+// приглашения. Без запоминания открытие каждого счёта уходило в сеть, и на
+// медленной связи страница появлялась рывками. Список меняется редко —
+// руководитель заводит дело раз в несколько месяцев, — поэтому короткой памяти
+// достаточно.
+List<FamilyAccount>? _cachedAccounts;
+DateTime? _cachedAt;
+
+const Duration _accountsFreshFor = Duration(minutes: 5);
+
+// accountsCached отдаёт запомненный список, а сходит на сервер, только если
+// запомненное устарело. force заставляет спросить заново — нужен там, где
+// список только что изменили: завели дело, сменили код.
+Future<List<FamilyAccount>> accountsCached({bool force = false}) async {
+  final DateTime? taken = _cachedAt;
+  if (!force &&
+      _cachedAccounts != null &&
+      taken != null &&
+      DateTime.now().difference(taken) < _accountsFreshFor) {
+    return _cachedAccounts!;
+  }
+
+  final List<FamilyAccount> fresh = await FamilyServer.accounts();
+  _cachedAccounts = fresh;
+  _cachedAt = DateTime.now();
+  return fresh;
+}
+
+// forgetAccounts сбрасывает запомненное. Зовётся там, где список заведомо
+// изменился, и при выходе: чужие дела в памяти следующему вошедшему не нужны.
+void forgetAccounts() {
+  _cachedAccounts = null;
+  _cachedAt = null;
+}
+
 // registerAccountOnServer заводит дело на сервере и возвращает его код
 // приглашения. Повторный вызов второй счёт не заводит и отдаёт прежний код,
 // поэтому звать её можно смело: и сразу после создания счёта, и потом, когда
@@ -91,6 +128,7 @@ Future<String> registerAccountOnServer(TransactionWallet wallet) async {
 
   final FamilyAccount account =
       await FamilyServer.createAccount(wallet.walletPk, wallet.name);
+  forgetAccounts();
   return account.joinCode;
 }
 
@@ -101,6 +139,7 @@ Future<void> syncAccountNameToServer(TransactionWallet wallet) async {
   if (!FamilyServer.isSignedIn || !FamilyServer.isOwner) return;
   if (!isMainAccount(wallet)) return;
   await FamilyServer.renameAccount(wallet.walletPk, wallet.name);
+  forgetAccounts();
 }
 
 // closeAccountOnServer убирает дело с сервера, когда счёт удаляют в приложении.
@@ -112,6 +151,7 @@ Future<void> closeAccountOnServer(TransactionWallet wallet) async {
 
   try {
     await FamilyServer.deleteAccount(wallet.walletPk);
+    forgetAccounts();
   } on FamilyServerException catch (error) {
     // Дела на сервере может и не быть: счёт завели до появления счетов
     // бизнесов, или связи не было в момент создания. Удалять нечего, и это не

@@ -18,7 +18,7 @@ import 'package:provider/provider.dart';
 //
 // Считается по делу целиком: главный счёт и подсчета внутри него. Иначе
 // переложенное в кассу выглядело бы отдельным бизнесом.
-class BusinessSummary extends StatelessWidget {
+class BusinessSummary extends StatefulWidget {
   const BusinessSummary({required this.wallet, this.period, super.key});
 
   final TransactionWallet wallet;
@@ -31,27 +31,54 @@ class BusinessSummary extends StatelessWidget {
   final DateTimeRange? period;
 
   @override
-  Widget build(BuildContext context) {
-    final AllWallets allWallets = Provider.of<AllWallets>(context);
+  State<BusinessSummary> createState() => _BusinessSummaryState();
+}
+
+class _BusinessSummaryState extends State<BusinessSummary> {
+  // Поток заводится один раз и пересоздаётся, только когда меняются его
+  // условия. Создавать его прямо в build нельзя: страница перерисовывается на
+  // каждую прокрутку и на каждое изменение счетов, и при каждой перерисовке
+  // прежняя подписка рвалась бы, а к базе уходил бы новый запрос. Приложение от
+  // этого заметно подтормаживало.
+  Stream<List<Transaction>>? operations;
+  String? watchedAccount;
+  DateTimeRange? watchedPeriod;
+
+  void ensureStream(AllWallets allWallets) {
+    final String account = accountPkOf(widget.wallet);
+    if (operations != null &&
+        watchedAccount == account &&
+        watchedPeriod == widget.period) {
+      return;
+    }
 
     // Список счетов у работника отфильтрован, поэтому дело собираем по
     // указателю: в нём лежат все счета, включая чужие, и подсчета своего дела
     // из него не пропадут.
-    final List<TransactionWallet> parts = walletsOfAccount(
-        allWallets.indexedByPk.values.toList(), accountPkOf(wallet));
+    final List<TransactionWallet> parts =
+        walletsOfAccount(allWallets.indexedByPk.values.toList(), account);
+
+    watchedAccount = account;
+    watchedPeriod = widget.period;
+    operations = database.watchTransactionsOfWallets(
+        [for (final w in parts) w.walletPk],
+        period: widget.period);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AllWallets allWallets = Provider.of<AllWallets>(context);
+    ensureStream(allWallets);
 
     return StreamBuilder<List<Transaction>>(
-      stream: database.watchTransactionsOfWallets(
-          [for (final w in parts) w.walletPk],
-          period: period),
+      stream: operations,
       builder: (context, snapshot) {
-        final List<Transaction> operations = snapshot.data ?? [];
-        if (operations.isEmpty) return const SizedBox.shrink();
+        final List<Transaction> rows = snapshot.data ?? [];
+        if (rows.isEmpty) return const SizedBox.shrink();
 
-        final AccountTotals totals =
-            DashboardTotals.from(operations, allWallets)
-                    .byAccount[accountPkOf(wallet)] ??
-                AccountTotals();
+        final AccountTotals totals = DashboardTotals.from(rows, allWallets)
+                .byAccount[accountPkOf(widget.wallet)] ??
+            AccountTotals();
 
         // Пока руководитель ничего не выдавал и работник ничего не сдавал,
         // показывать нечего: обычные доход и расход и так стоят выше.

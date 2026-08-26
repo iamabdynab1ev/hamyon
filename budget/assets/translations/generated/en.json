@@ -1334,5 +1334,10 @@
   "srv-waiting-approval": "Waiting for the owner to approve access",
   "srv-already-in-family": "You are already in this family",
   "server-error": "Server error",
-  "srv-has-own-members": "People have already joined you, so you cannot join someone else"
+  "srv-has-own-members": "People have already joined you, so you cannot join someone else",
+  "move-to-business": "Move to another business",
+  "move-to-business-description": "Their past entries stay with the old business and they will no longer be able to change them.",
+  "no-business": "No business — sees every account",
+  "all-businesses": "All businesses",
+  "srv-owner-only-move": "Only the owner can move people between businesses"
 }

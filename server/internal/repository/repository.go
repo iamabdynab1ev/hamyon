@@ -12,7 +12,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const uniqueViolation = "23505"
+const (
+	uniqueViolation     = "23505"
+	foreignKeyViolation = "23503"
+)
 
 type Repository struct {
 	pool *pgxpool.Pool
@@ -188,6 +191,11 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation
 }
 
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation
+}
+
 func (r *Repository) UserByLogin(ctx context.Context, login string) (domain.User, string, error) {
 	var user domain.User
 	var passwordHash string
@@ -241,7 +249,8 @@ func (r *Repository) Family(ctx context.Context, id string) (domain.Family, erro
 
 func (r *Repository) Members(ctx context.Context, familyID string) ([]domain.User, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, family_id, login, name, role, status, created_at
+		`SELECT id, family_id, login, name, role, status, created_at,
+		        coalesce(account_id, '')
 		   FROM users WHERE family_id = $1 ORDER BY role, created_at`,
 		familyID,
 	)
@@ -254,7 +263,7 @@ func (r *Repository) Members(ctx context.Context, familyID string) ([]domain.Use
 	for rows.Next() {
 		var user domain.User
 		if err := rows.Scan(&user.ID, &user.FamilyID, &user.Login, &user.Name,
-			&user.Role, &user.Status, &user.CreatedAt); err != nil {
+			&user.Role, &user.Status, &user.CreatedAt, &user.AccountID); err != nil {
 			return nil, fmt.Errorf("repository members scan: %w", err)
 		}
 		members = append(members, user)

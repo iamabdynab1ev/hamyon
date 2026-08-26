@@ -503,6 +503,10 @@ class FamilyServerAccount extends StatefulWidget {
 class _FamilyServerAccountState extends State<FamilyServerAccount> {
   List<FamilyMember>? members;
   List<FamilyMember> requests = [];
+
+  // Названия дел по их идентификаторам: в списке участников надо показать, кто
+  // за каким бизнесом, а сам участник несёт только идентификатор.
+  Map<String, String> businessNames = {};
   String? loadError;
   bool isBusy = false;
 
@@ -522,10 +526,20 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
       // Список только что перечитан — держим счётчик точки в согласии с ним,
       // иначе она осталась бы гореть после того, как всех уже пустили.
       pendingAccessRequests.value = waiting.length;
+
+      // Названия дел нужны тут же, рядом со списком: иначе участник показан
+      // идентификатором счёта, который человеку ничего не говорит.
+      Map<String, String> names = {};
+      if (FamilyServer.isOwner) {
+        for (final FamilyAccount business in await FamilyServer.accounts()) {
+          names[business.id] = business.name;
+        }
+      }
       if (mounted) {
         setState(() {
           members = loaded;
           requests = waiting;
+          businessNames = names;
         });
       }
     } on FamilyServerException catch (e) {
@@ -685,6 +699,68 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
 
   // Что можно сделать с клиентом. Отключить доступ и удалить насовсем — разные
   // вещи, и разница между ними должна быть видна до нажатия, а не после.
+  // Переводит работника на другое дело. Привязка ставилась только при
+  // регистрации, и поменять её было нечем: дал не тот код, закрыл бизнес,
+  // решил поменять людей местами — и упёрся.
+  //
+  // «Все дела» снимает привязку: человек начинает видеть всё, как позванный
+  // общим кодом семьи. Стоит последним и назван прямо, чтобы никто не выбрал
+  // его по невнимательности.
+  Future<void> moveClientToBusiness(FamilyMember client) async {
+    List<FamilyAccount> businesses = [];
+    try {
+      businesses = await FamilyServer.accounts();
+    } catch (error) {
+      if (mounted) setState(() => loadError = error.toString());
+      return;
+    }
+    if (!mounted) return;
+
+    await openBottomSheet(
+      context,
+      PopupFramework(
+        title: client.name,
+        subtitle: "move-to-business".tr(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final FamilyAccount business in businesses)
+              SettingsContainer(
+                title: business.name,
+                icon: business.id == client.accountId
+                    ? Icons.check_circle_rounded
+                    : Icons.storefront_rounded,
+                onTap: () {
+                  popRoute(context);
+                  applyBusiness(client, business.id);
+                },
+              ),
+            SettingsContainer(
+              title: "all-businesses".tr(),
+              description: "no-business".tr(),
+              icon: client.accountId.isEmpty
+                  ? Icons.check_circle_rounded
+                  : Icons.all_inclusive_rounded,
+              onTap: () {
+                popRoute(context);
+                applyBusiness(client, "");
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> applyBusiness(FamilyMember client, String accountId) async {
+    try {
+      await FamilyServer.setMemberAccount(client.id, accountId);
+      await loadMembers();
+    } catch (error) {
+      if (mounted) setState(() => loadError = error.toString());
+    }
+  }
+
   Future<void> manageClient(FamilyMember client) async {
     await openBottomSheet(
       context,
@@ -703,6 +779,15 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
               onTap: () {
                 popRoute(context);
                 toggleMember(client);
+              },
+            ),
+            SettingsContainer(
+              title: "move-to-business".tr(),
+              description: "move-to-business-description".tr(),
+              icon: Icons.swap_horiz_rounded,
+              onTap: () {
+                popRoute(context);
+                moveClientToBusiness(client);
               },
             ),
             SettingsContainer(
@@ -895,6 +980,11 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
             description: member.login +
                 " · " +
                 (member.isOwner ? "role-owner".tr() : "role-member".tr()) +
+                // Чьё дело — главное, что руководителю нужно видеть в списке:
+                // с тремя бизнесами перечень имён без этого бесполезен.
+                (member.isOwner || member.accountId.isEmpty
+                    ? ""
+                    : " · " + (businessNames[member.accountId] ?? "")) +
                 (member.isActive
                     ? ""
                     : " · " +

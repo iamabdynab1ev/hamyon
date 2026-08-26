@@ -55,11 +55,11 @@ func New(cfg config.Config, repo *repository.Repository, store *storage.Store, l
 		log:            log,
 		signInLimiter:  newLimiter(20, 5*time.Minute),
 		accountLimiter: newLimiter(20, 15*time.Minute),
-		// Двадцать в час, а не пять: у мобильных операторов за одним адресом
-		// сидят сотни людей, и жёсткий потолок закрыл бы регистрацию всей
-		// сети из-за одного. Перебор это всё равно останавливает — заводить
-		// записи пачками не даёт.
-		registerLimiter: newLimiter(20, time.Hour),
+		// Потолок берётся из настройки: на рабочем сервере он строгий, а у
+		// разработчика поднимается — иначе набор проверок, заводящий по
+		// нескольку семей за прогон, упирался бы в защиту после третьего
+		// прогона подряд и падал бы не по делу.
+		registerLimiter: newLimiter(cfg.RegisterLimitPerHour, time.Hour),
 		// Обмен изменениями делает несколько запросов за раз и повторяется
 		// часто, поэтому потолок высокий: он ловит поток, а не работу.
 		userLimiter:     newLimiter(300, time.Minute),
@@ -121,6 +121,9 @@ func (h *Handler) Routes() http.Handler {
 			private.Post("/family/requests/{userID}/reject", h.rejectMember)
 			private.Post("/family/members/{userID}/active", h.setMemberActive)
 			private.Delete("/family/members/{userID}", h.removeMember)
+			// Перевод работника на другое дело: живой человек меняет дела чаще,
+			// чем заводит новую учётную запись.
+			private.Post("/family/members/{userID}/account", h.setMemberAccount)
 
 			private.With(h.limitByUser(h.uploadLimiter)).
 				Post("/attachments", h.uploadAttachment)

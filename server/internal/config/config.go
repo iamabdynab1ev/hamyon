@@ -32,6 +32,15 @@ type Config struct {
 	// MaxFamilyStorage ограничивает, сколько места занимают файлы одной семьи.
 	MaxFamilyStorage int64
 
+	// RegisterLimitPerHour — сколько семей можно завести с одного адреса за час.
+	//
+	// Потолок нужен: заведение семьи пишет в базу и считает пароль. Но у себя
+	// на машине он мешает — набор проверок заводит по нескольку семей за
+	// прогон, и после третьего прогона подряд тесты упираются в защиту, а не в
+	// ошибку. Поэтому число вынесено в настройку: на рабочем сервере оно
+	// остаётся строгим, у разработчика поднимается.
+	RegisterLimitPerHour int
+
 	// GoogleClientIDs — идентификаторы нашего приложения у Google, по одному на
 	// платформу. Ими проверяется, что токен выписан именно нам. Пока список
 	// пуст, вход через Google выключен, и приложение показывает только пароль.
@@ -57,6 +66,11 @@ func Load() (Config, error) {
 		TrustProxyHeaders: env("TRUST_PROXY_HEADERS", "") == "true",
 		MaxFamilyStorage:  2 << 30,
 		GoogleClientIDs:   splitAndTrim(env("GOOGLE_CLIENT_IDS", "")),
+
+		// Двадцать в час, а не пять: у мобильных операторов за одним адресом
+		// сидят сотни людей, и жёсткий потолок закрыл бы регистрацию всей сети
+		// из-за одного.
+		RegisterLimitPerHour: 20,
 	}
 
 	if strings.TrimSpace(cfg.DatabaseURL) == "" {
@@ -80,6 +94,14 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("config: invalid MAX_FAMILY_STORAGE_MB %q", raw)
 		}
 		cfg.MaxFamilyStorage = megabytes << 20
+	}
+
+	if raw := os.Getenv("REGISTER_LIMIT_PER_HOUR"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit <= 0 {
+			return Config{}, fmt.Errorf("config: invalid REGISTER_LIMIT_PER_HOUR %q", raw)
+		}
+		cfg.RegisterLimitPerHour = limit
 	}
 
 	if raw := os.Getenv("TOKEN_TTL_HOURS"); raw != "" {

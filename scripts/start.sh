@@ -18,6 +18,11 @@ db_port=55433
 web_port=8000
 server_url="http://127.0.0.1:${HTTP_PORT}"
 
+# Набор проверок заводит по нескольку семей за прогон, а на рабочем сервере
+# потолок — двадцать в час с адреса. У себя на машине это упирается в защиту
+# после третьего прогона подряд, и тесты падают не по делу. Поднимаем.
+: "${REGISTER_LIMIT_PER_HOUR:=1000}"
+
 # Флаттер стоит рядом с проектом, в PATH его обычно нет.
 export PATH="$HOME/development/flutter-3.19.6/bin:/usr/local/go/bin:$PATH"
 
@@ -88,6 +93,7 @@ else
   JWT_SECRET="$JWT_SECRET" \
   HTTP_ADDR=":${HTTP_PORT}" \
   MIGRATIONS_DIR="$root/server/migrations" \
+  REGISTER_LIMIT_PER_HOUR="${REGISTER_LIMIT_PER_HOUR:-1000}" \
   STORAGE_DIR="$root/server/files" \
   PUBLIC_URL="${PUBLIC_URL:-$server_url}" \
   CORS_ORIGINS="${CORS_ORIGINS:-}" \

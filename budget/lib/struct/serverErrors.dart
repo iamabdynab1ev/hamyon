@@ -54,6 +54,7 @@ const Map<String, String> _serverErrorKeys = {
   "only the owner can close accounts": "srv-owner-only-close",
   "only the owner can delete other devices' files": "srv-owner-only-files",
   "only the owner can manage members": "srv-owner-only-members",
+  "only the owner can move people between accounts": "srv-owner-only-move",
   "only the owner can open accounts": "srv-owner-only-open",
   "only the owner can refuse access": "srv-owner-only-reject",
   "only the owner can remove people": "srv-owner-only-remove",

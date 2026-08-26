@@ -22,6 +22,12 @@ type renameAccountRequest struct {
 	Name string `json:"name"`
 }
 
+type setMemberAccountRequest struct {
+	// AccountID пустой снимает привязку: тогда человек видит все дела, как
+	// позванный общим кодом семьи.
+	AccountID string `json:"accountId"`
+}
+
 // createAccount заводит счёт бизнеса и выдаёт ему код приглашения. Открывает
 // счета только руководитель: код от счёта — это доступ к делу, и раздаёт его он.
 func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request) {
@@ -199,4 +205,33 @@ func validAccountName(w http.ResponseWriter, raw string) (string, bool) {
 		return name, true
 	}
 	return "", false
+}
+
+// setMemberAccount переводит работника на другое дело. Привязка ставилась только
+// при регистрации, и поменять её было нечем: дал не тот код, закрыл бизнес,
+// решил поменять людей местами — и упёрся.
+func (h *Handler) setMemberAccount(w http.ResponseWriter, r *http.Request) {
+	identity, _ := auth.IdentityFrom(r.Context())
+	if !identity.IsOwner() {
+		writeError(w, http.StatusForbidden, "only the owner can move people between accounts")
+		return
+	}
+
+	var req setMemberAccountRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	accountID := strings.TrimSpace(req.AccountID)
+	if len(accountID) > maxAccountIDLength {
+		writeError(w, http.StatusBadRequest, "id is too long")
+		return
+	}
+
+	if err := h.repo.SetMemberAccount(r.Context(), identity.FamilyID,
+		chi.URLParam(r, "userID"), accountID); err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

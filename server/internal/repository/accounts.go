@@ -163,3 +163,36 @@ func (r *Repository) JoinAccount(ctx context.Context, joinCode, login, name, pas
 	return insertUserWithRecovery(ctx, r.pool, familyID, login, name, passwordHash,
 		domain.RoleMember, domain.StatusPending, "", accountID)
 }
+
+// SetMemberAccount переводит работника на другое дело.
+//
+// Привязка ставилась только при регистрации, и поменять её было нечем: дал не
+// тот код, закрыл бизнес, решил поменять людей местами — и упёрся. Живой
+// человек меняет дела чаще, чем заводит новую учётную запись.
+//
+// Пустой accountID снимает привязку: тогда человек видит все дела, как
+// позванный общим кодом семьи. Это осознанное действие руководителя, а не
+// побочный след — потому и отдельный вызов.
+//
+// Прежние записи работника остаются в старом деле, и трогать их он больше не
+// сможет. Так и надо: он этим делом больше не занимается, а история дела
+// принадлежит делу, а не человеку.
+func (r *Repository) SetMemberAccount(ctx context.Context, familyID, userID, accountID string) error {
+	// Руководителя за дело не закрепляем: он ведёт все.
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE users SET account_id = $3
+		  WHERE id = $1 AND family_id = $2 AND role <> 'owner'`,
+		userID, familyID, nullIfEmpty(accountID))
+	if err != nil {
+		// Счёта нет в этой семье — внешний ключ не даст записать. Для
+		// вызывающего это «не найдено», а не поломка.
+		if isForeignKeyViolation(err) {
+			return domain.ErrNotFound
+		}
+		return fmt.Errorf("repository set member account: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}

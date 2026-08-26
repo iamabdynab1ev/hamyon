@@ -77,6 +77,7 @@ class FamilyMember {
     required this.name,
     required this.role,
     required this.status,
+    this.accountId = "",
   });
 
   final String id;
@@ -89,6 +90,10 @@ class FamilyMember {
   // отключённый — разные вещи.
   final String status;
 
+  // Дело, за которым закреплён человек. Пусто у руководителя и у позванного
+  // общим кодом семьи: они видят все дела.
+  final String accountId;
+
   bool get isOwner => role == FamilyServer.ownerRole;
   bool get isActive => status == "active";
   bool get isPending => status == "pending";
@@ -99,6 +104,7 @@ class FamilyMember {
         name: json["name"]?.toString() ?? "",
         role: json["role"]?.toString() ?? "member",
         status: json["status"]?.toString() ?? "active",
+        accountId: json["accountId"]?.toString() ?? "",
       );
 }
 
@@ -465,6 +471,13 @@ class FamilyServer {
     return raw
         .map((entry) => FamilyMember.fromJson(entry as Map<String, dynamic>))
         .toList();
+  }
+
+  // Переводит работника на другое дело. Пустой accountId снимает привязку:
+  // тогда человек видит все дела, как позванный общим кодом семьи.
+  static Future<void> setMemberAccount(String userId, String accountId) async {
+    await _request("POST", "family/members/$userId/account",
+        body: {"accountId": accountId});
   }
 
   static Future<void> setMemberActive(String userId, bool isActive) async {

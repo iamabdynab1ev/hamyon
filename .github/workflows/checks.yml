@@ -156,6 +156,10 @@ jobs:
           JWT_SECRET: integration-secret-at-least-32-bytes
           HTTP_ADDR: ":8090"
           STORAGE_DIR: /tmp/hamyon-files
+          # Проверки заводят по нескольку семей, а рабочий потолок — двадцать в
+          # час с адреса. Здесь все запросы идут с одного адреса, поэтому
+          # поднимаем: иначе набор упёрся бы в защиту, а не в ошибку.
+          REGISTER_LIMIT_PER_HOUR: "1000"
         run: |
           go build -o /tmp/hamyon-server ./cmd/server
           /tmp/hamyon-server > /tmp/hamyon-server.log 2>&1 &

@@ -1334,5 +1334,10 @@
   "srv-waiting-approval": "Rahbar tasdiqlashini kutmoqdamiz",
   "srv-already-in-family": "Siz allaqachon bu oiladasiz",
   "server-error": "Server xatosi",
-  "srv-has-own-members": "Sizga allaqachon odamlar qo‘shilgan, shuning uchun boshqasiga o‘ta olmaysiz"
+  "srv-has-own-members": "Sizga allaqachon odamlar qo‘shilgan, shuning uchun boshqasiga o‘ta olmaysiz",
+  "move-to-business": "Boshqa ishga o‘tkazish",
+  "move-to-business-description": "Oldingi yozuvlar eski ishda qoladi va ularni o‘zgartira olmaydi.",
+  "no-business": "Ishsiz — barcha hisoblarni ko‘radi",
+  "all-businesses": "Barcha ishlar",
+  "srv-owner-only-move": "Odamlarni ishlar orasida faqat rahbar ko‘chiradi"
 }

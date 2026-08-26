@@ -228,3 +228,98 @@ func TestGoogleJoinByAccountCode(t *testing.T) {
 		t.Fatalf("позванный общим кодом оказался закреплён за %q", helper.AccountID)
 	}
 }
+
+// Работника переводят с дела на дело. Привязка ставилась только при
+// регистрации, и поменять её было нечем: дал не тот код, закрыл бизнес, решил
+// поменять людей местами — и упёрся.
+func TestMovingPersonBetweenBusinesses(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	boss := makeFamily(t, repo, "1")
+	if _, err := repo.CreateAccount(ctx, boss.FamilyID, "shop", "Магазин", "SHOPCODE"); err != nil {
+		t.Fatalf("создать счёт: %v", err)
+	}
+	if _, err := repo.CreateAccount(ctx, boss.FamilyID, "cafe", "Кафе", "CAFECODE"); err != nil {
+		t.Fatalf("создать счёт: %v", err)
+	}
+
+	seller, err := repo.JoinAccount(ctx, "SHOPCODE", "seller", "Далер", "hash")
+	if err != nil {
+		t.Fatalf("прийти по коду: %v", err)
+	}
+
+	if err := repo.SetMemberAccount(ctx, boss.FamilyID, seller.ID, "cafe"); err != nil {
+		t.Fatalf("перевести на другое дело: %v", err)
+	}
+	moved, err := repo.UserByID(ctx, seller.ID)
+	if err != nil {
+		t.Fatalf("прочитать работника: %v", err)
+	}
+	if moved.AccountID != "cafe" {
+		t.Fatalf("работник остался на %q, ждали cafe", moved.AccountID)
+	}
+
+	// Пустая привязка снимается: человек видит все дела, как позванный общим
+	// кодом семьи. Это осознанное действие руководителя.
+	if err := repo.SetMemberAccount(ctx, boss.FamilyID, seller.ID, ""); err != nil {
+		t.Fatalf("снять привязку: %v", err)
+	}
+	unbound, err := repo.UserByID(ctx, seller.ID)
+	if err != nil {
+		t.Fatalf("прочитать работника: %v", err)
+	}
+	if unbound.AccountID != "" {
+		t.Fatalf("привязка осталась: %q", unbound.AccountID)
+	}
+
+	// Счёт чужой семьи подсунуть нельзя.
+	stranger := makeFamily(t, repo, "2")
+	if _, err := repo.CreateAccount(ctx, stranger.FamilyID, "chuzhoe", "Чужое", "OTHERCODE"); err != nil {
+		t.Fatalf("создать чужой счёт: %v", err)
+	}
+	if err := repo.SetMemberAccount(ctx, boss.FamilyID, seller.ID, "chuzhoe"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("работника привязали к делу чужой семьи: %v", err)
+	}
+
+	// Руководителя за дело не закрепляют: он ведёт все.
+	if err := repo.SetMemberAccount(ctx, boss.FamilyID, boss.ID, "shop"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("руководителя закрепили за одним делом: %v", err)
+	}
+}
+
+// Руководитель должен видеть в списке, кто за каким делом: с тремя бизнесами
+// список имён без этого бесполезен.
+func TestMembersCarryTheirBusiness(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	boss := makeFamily(t, repo, "1")
+	if _, err := repo.CreateAccount(ctx, boss.FamilyID, "shop", "Магазин", "SHOPCODE"); err != nil {
+		t.Fatalf("создать счёт: %v", err)
+	}
+	if _, err := repo.JoinAccount(ctx, "SHOPCODE", "seller", "Далер", "hash"); err != nil {
+		t.Fatalf("прийти по коду: %v", err)
+	}
+
+	members, err := repo.Members(ctx, boss.FamilyID)
+	if err != nil {
+		t.Fatalf("список участников: %v", err)
+	}
+
+	var found bool
+	for _, member := range members {
+		if member.Login == "seller" {
+			found = true
+			if member.AccountID != "shop" {
+				t.Fatalf("в списке работник без дела: %q", member.AccountID)
+			}
+		}
+		if member.Login == boss.Login && member.AccountID != "" {
+			t.Fatalf("руководитель оказался закреплён за %q", member.AccountID)
+		}
+	}
+	if !found {
+		t.Fatal("работника нет в списке участников")
+	}
+}

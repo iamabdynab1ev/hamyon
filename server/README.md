@@ -33,11 +33,11 @@ curl http://localhost:8080/health
 Без плагина `docker compose` можно поднять базу отдельно и запустить сервер локально:
 
 ```bash
-docker run -d --name cashew-db -p 5432:5432 \
-  -e POSTGRES_USER=cashew -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=cashew \
+docker run -d --name hamyon-db -p 5432:5432 \
+  -e POSTGRES_USER=hamyon -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=hamyon \
   postgres:16-alpine
 
-DATABASE_URL="postgres://cashew:secret@127.0.0.1:5432/cashew?sslmode=disable" \
+DATABASE_URL="postgres://hamyon:secret@127.0.0.1:5432/hamyon?sslmode=disable" \
 JWT_SECRET="$(openssl rand -base64 48)" \
 go run ./cmd/server
 ```

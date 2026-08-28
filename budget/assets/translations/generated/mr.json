@@ -472,7 +472,7 @@
   "error-getting-products": "उत्पादने मिळविणे त्रुटी",
   "error-getting-products-description": "अ‍ॅप स्टोअरशी कनेक्ट करण्यात एक त्रुटी होती. कृपया पुन्हा प्रयत्न करा.",
   "error-processing-order": "आपल्या खरेदीवर प्रक्रिया करण्यास एक त्रुटी होती. कृपया पुन्हा प्रयत्न करा.",
-  "order-confirmation": "काजूला पाठिंबा दिल्याबद्दल धन्यवाद!",
+  "order-confirmation": "Hamyon ला पाठिंबा दिल्याबद्दल धन्यवाद!",
   "any-previous-purchases-restored": "मागील कोणत्याही खरेदी पुनर्संचयित केल्या गेल्या",
   "already-purchased": "आधीच खरेदी केलेले",
   "current-plan": "वर्तमान योजना",
@@ -984,7 +984,7 @@
   "delete-currency-question": "चलन हटवा?",
   "custom-currency": "सानुकूल चलन",
   "select-an-entry-to-set-custom-exchange-rate": "सानुकूल विनिमय दर सेट करण्यासाठी प्रविष्टी निवडा. टीपः सर्व विनिमय दर गणना संदर्भ म्हणून यूएसडी वापरा.",
-  "enjoying-cashew-question": "अ‍ॅपचा आनंद घेत आहात?",
+  "enjoying-app-question": "अ‍ॅपचा आनंद घेत आहात?",
   "consider-rating": "आपण अ‍ॅपचा आनंद घेत असल्यास पुनरावलोकन सोडण्याचा विचार करा 😄 धन्यवाद!",
   "no-thanks": "नको धन्यवाद",
   "rate": "दर!",
@@ -1178,7 +1178,7 @@
   "loans-details": "कर्ज तपशील",
   "set-details": "तपशील सेट करा",
   "import-warning": "इंपोर्ट चेतावणी",
-  "import-warning-description": "आयात अयशस्वी होऊ शकते! कृपया खात्री करा की तुम्ही वैध काजू [.sqlite] किंवा [.sql] बॅकअप फाइल निवडली आहे.",
+  "import-warning-description": "आयात अयशस्वी होऊ शकते! कृपया खात्री करा की तुम्ही वैध Hamyon [.sqlite] किंवा [.sql] बॅकअप फाइल निवडली आहे.",
   "duplicate-budget-question": "डुप्लिकेट बजेट?",
   "duplicate-budget": "डुप्लिकेट बजेट"
 }

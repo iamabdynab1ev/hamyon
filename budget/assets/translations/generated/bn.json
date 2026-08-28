@@ -472,7 +472,7 @@
   "error-getting-products": "পণ্য পেতে ত্রুটি",
   "error-getting-products-description": "অ্যাপ স্টোরের সাথে সংযোগ স্থাপনের একটি ত্রুটি ছিল। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন.",
   "error-processing-order": "আপনার ক্রয় প্রক্রিয়াজাতকরণ একটি ত্রুটি ছিল। অনুগ্রহপূর্বক আবার চেষ্টা করুন.",
-  "order-confirmation": "কাজুকে সমর্থন করার জন্য আপনাকে ধন্যবাদ!",
+  "order-confirmation": "Hamyon-কে সমর্থন করার জন্য আপনাকে ধন্যবাদ!",
   "any-previous-purchases-restored": "পূর্ববর্তী যে কোনও ক্রয় পুনরুদ্ধার করা হয়েছিল",
   "already-purchased": "ইতিমধ্যে ক্রয়",
   "current-plan": "বর্তমান পরিকল্পনা",
@@ -984,7 +984,7 @@
   "delete-currency-question": "মুদ্রা মুছুন?",
   "custom-currency": "নিজস্ব মুদ্রা",
   "select-an-entry-to-set-custom-exchange-rate": "একটি কাস্টম এক্সচেঞ্জ রেট সেট করতে একটি এন্ট্রি নির্বাচন করুন। দ্রষ্টব্য: সমস্ত এক্সচেঞ্জ রেট গণনাগুলি একটি রেফারেন্স হিসাবে মার্কিন ডলার ব্যবহার করে।",
-  "enjoying-cashew-question": "অ্যাপটি উপভোগ করছেন?",
+  "enjoying-app-question": "অ্যাপটি উপভোগ করছেন?",
   "consider-rating": "আপনি যদি অ্যাপটি উপভোগ করেন তবে একটি পর্যালোচনা ছাড়ার কথা বিবেচনা করুন 😄 আপনাকে ধন্যবাদ!",
   "no-thanks": "না ধন্যবাদ",
   "rate": "রেট!",
@@ -1178,7 +1178,7 @@
   "loans-details": "ঋণ বিবরণ",
   "set-details": "বিস্তারিত সেট করুন",
   "import-warning": "আমদানি সতর্কতা",
-  "import-warning-description": "আমদানি ব্যর্থ হতে পারে! আপনি একটি বৈধ কাজু [.sqlite] বা [.sql] ব্যাকআপ ফাইল নির্বাচন করেছেন তা নিশ্চিত করুন",
+  "import-warning-description": "আমদানি ব্যর্থ হতে পারে! আপনি একটি বৈধ Hamyon [.sqlite] বা [.sql] ব্যাকআপ ফাইল নির্বাচন করেছেন তা নিশ্চিত করুন",
   "duplicate-budget-question": "ডুপ্লিকেট বাজেট?",
   "duplicate-budget": "ডুপ্লিকেট বাজেট"
 }

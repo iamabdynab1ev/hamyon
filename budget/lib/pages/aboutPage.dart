@@ -41,7 +41,7 @@ class AboutPageState extends State<AboutPage> {
             amountLight: 0.2, amountDark: 0.6)
         : getColor(context, "lightDarkAccent");
 
-    Widget cashewInformation = Wrap(
+    Widget appInformation = Wrap(
       alignment: WrapAlignment.center,
       runAlignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -92,9 +92,15 @@ class AboutPageState extends State<AboutPage> {
       ],
     );
 
-    // Здесь были имена и почта прежних авторов. Благодарности за графику и
-    // шрифты ниже остаются: это условие их лицензий.
-    List<Widget> developmentTeam = [];
+    // Автор Hamyon. Благодарности за графику и шрифты ниже — это условие их
+    // лицензий, убирать их нельзя.
+    List<Widget> developmentTeam = [
+      AboutInfoBox(
+        title: "Otabek Abdunabiev",
+        list: ["lead-developer".tr()],
+        link: "https://github.com/iamabdynab1ev/hamyon",
+      ),
+    ];
 
     List<Widget> graphics = [
       AboutInfoBox(
@@ -440,7 +446,7 @@ class AboutPageState extends State<AboutPage> {
                       Flexible(
                         child: Column(
                           children: [
-                            cashewInformation,
+                            appInformation,
                             SizedBox(height: 15),
                             AboutLinks(containerColor: containerColor),
                             HorizontalBreak(
@@ -485,7 +491,7 @@ class AboutPageState extends State<AboutPage> {
               Padding(
                 padding: const EdgeInsetsDirectional.symmetric(
                     horizontal: 15, vertical: 7),
-                child: cashewInformation,
+                child: appInformation,
               ),
               SizedBox(height: 5),
               AboutLinks(containerColor: containerColor),

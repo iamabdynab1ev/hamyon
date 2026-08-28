@@ -4,6 +4,7 @@ import 'package:hamyon/pages/editCategoriesPage.dart';
 import 'package:hamyon/pages/exchangeRatesPage.dart';
 import 'package:hamyon/struct/defaultPreferences.dart';
 import 'package:hamyon/struct/navBarIconsData.dart';
+import 'package:hamyon/widgets/attentionBadge.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/accountAndBackup.dart';
 import 'package:hamyon/widgets/animatedExpanded.dart';
@@ -314,6 +315,9 @@ class NavigationSidebarState extends State<NavigationSidebar> {
                               NavigationSidebarButtonWithNavBarIconData(
                                 navBarIconDataKey: "settings",
                                 currentPageIndex: selectedIndex,
+                                // В настройках лежат и запросы на доступ, и
+                                // новые сообщения — отметка ведёт туда же.
+                                trailing: const AttentionDot(),
                               ),
                               NavigationSidebarButtonWithNavBarIconData(
                                 navBarIconDataKey: "about",
@@ -574,15 +578,18 @@ class NavigationSidebarButtonWithNavBarIconData extends StatelessWidget {
     required this.navBarIconDataKey,
     required this.currentPageIndex,
     this.useLongLabel = false,
+    this.trailing = const SizedBox.shrink(),
     super.key,
   });
   final String navBarIconDataKey;
   final int currentPageIndex;
   final bool useLongLabel;
+  final Widget trailing;
   @override
   Widget build(BuildContext context) {
     return NavigationSidebarButton(
       icon: navBarIconsData[navBarIconDataKey]!.iconData,
+      trailing: trailing,
       label: useLongLabel == true
           ? navBarIconsData[navBarIconDataKey]!.labelLong.tr()
           : navBarIconsData[navBarIconDataKey]!.label.tr(),

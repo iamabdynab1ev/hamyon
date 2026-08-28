@@ -1,5 +1,6 @@
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/struct/familyServer.dart';
+import 'package:hamyon/struct/familyRequests.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/globalSnackbar.dart';
 import 'package:hamyon/widgets/openPopup.dart';
@@ -56,6 +57,7 @@ class _TransactionCommentsState extends State<TransactionComments> {
       // Открыл обсуждение — значит прочитал.
       if (loaded.any((comment) => !comment.isRead)) {
         await FamilyServer.markCommentsRead(widget.transactionPk);
+        forgetUnreadCommentsOf(widget.transactionPk);
       }
     } catch (error) {
       if (mounted) setState(() => loadError = error.toString());

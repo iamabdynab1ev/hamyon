@@ -24,7 +24,9 @@ class _AccessRequestsBannerState extends State<AccessRequestsBanner> {
   @override
   void initState() {
     super.initState();
-    refreshPendingAccessRequests();
+    // Настройки — единственное место, где видно и то и другое, поэтому
+    // обновляем обе отметки сразу.
+    refreshFamilySignals();
   }
 
   @override

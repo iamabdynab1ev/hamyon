@@ -7,6 +7,7 @@ import 'package:hamyon/pages/subscriptionsPage.dart';
 import 'package:hamyon/pages/transactionsListPage.dart';
 import 'package:hamyon/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:hamyon/struct/navBarIconsData.dart';
+import 'package:hamyon/widgets/attentionBadge.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:hamyon/widgets/fadeIn.dart';
 import 'package:hamyon/widgets/framework/popupFramework.dart';
@@ -193,11 +194,13 @@ class BottomNavBarState extends State<BottomNavBar> {
               NavBarSpaceButton(
                 onPress: () => onItemTapped(3),
                 flex: 20,
-                child: NavBarIcon(
-                  onItemTapped: onItemTapped,
-                  icon: navBarIconsData["more"]!.iconData,
-                  navigationBarIndex: 3,
-                  currentNavigationBarIndex: navigationBarIndex,
+                child: AttentionBadge(
+                  child: NavBarIcon(
+                    onItemTapped: onItemTapped,
+                    icon: navBarIconsData["more"]!.iconData,
+                    navigationBarIndex: 3,
+                    currentNavigationBarIndex: navigationBarIndex,
+                  ),
                 ),
               ),
               NavBarSpaceButton(
@@ -299,7 +302,11 @@ class BottomNavBarState extends State<BottomNavBar> {
               },
             ),
             NavigationDestination(
-              icon: Icon(navBarIconsData["more"]!.iconData),
+              // Отметка висит на «Ещё»: за ним настройки, а в них — и запросы
+              // на доступ, и обсуждения операций.
+              icon: AttentionBadge(
+                child: Icon(navBarIconsData["more"]!.iconData),
+              ),
               label: navBarIconsData["more"]!.label.tr(),
               tooltip: "",
             ),

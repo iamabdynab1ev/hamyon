@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/database/initializeDefaultDatabase.dart';
 import 'package:hamyon/database/tables.dart';
 import 'package:hamyon/functions.dart';
+import 'package:hamyon/struct/familyRequests.dart';
 import 'package:hamyon/main.dart';
 import 'package:hamyon/pages/aboutPage.dart';
 import 'package:hamyon/pages/accountsPage.dart';
@@ -328,6 +331,13 @@ Future<bool> runAllCloudFunctions(BuildContext context,
     return false;
   }
   loadingIndeterminateKey.currentState?.setVisibility(false);
+
+  // Отметку о том, что кого-то ждут, зажигаем при запуске и при каждом обмене.
+  // Раньше её зажигала только та страница, на которую она и указывает, —
+  // значит увидеть её можно было, лишь уже дойдя до нужного места.
+  // Ошибки внутри проглатываются, задерживать обмен незачем.
+  unawaited(refreshFamilySignals());
+
   Future.delayed(Duration(milliseconds: 2000), () {
     runningCloudFunctions = false;
   });

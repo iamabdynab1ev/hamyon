@@ -32,3 +32,54 @@ Future<void> refreshPendingAccessRequests() async {
     // пропала бы, а люди остались бы ждать.
   }
 }
+
+// Новые сообщения в обсуждениях операций: вопрос руководителя работнику
+// («что это за расход?») и ответ работника.
+//
+// Держим списком, а не числом. Отметку на панели рисует длина, а полосу в
+// настройках — сам текст: кто написал и что. Ходить на сервер дважды за одним
+// и тем же незачем, поэтому запрос один, а читают его оба места.
+final ValueNotifier<List<TransactionComment>> unreadComments =
+    ValueNotifier<List<TransactionComment>>(const []);
+
+// refreshUnreadComments обновляет список. Ошибки глотает молча — по тем же
+// причинам, что и запросы на доступ.
+Future<void> refreshUnreadComments() async {
+  if (!FamilyServer.isSignedIn) {
+    unreadComments.value = const [];
+    return;
+  }
+
+  try {
+    unreadComments.value = await FamilyServer.unreadComments();
+  } catch (_) {
+    // Обрыв связи не повод гасить отметку: сообщения никуда не делись.
+  }
+}
+
+// Всё, что ждёт человека на сервере. Отметку на панели рисует сумма того и
+// другого, поэтому обновляются они вместе и разом — сеть ждать дважды подряд
+// незачем.
+Future<void> refreshFamilySignals() async {
+  await Future.wait([
+    refreshPendingAccessRequests(),
+    refreshUnreadComments(),
+  ]);
+}
+
+// Гасит отметки при выходе: чужие запросы и чужая переписка следующему
+// вошедшему не показываются даже на миг.
+void forgetFamilySignals() {
+  pendingAccessRequests.value = 0;
+  unreadComments.value = const [];
+}
+
+// Обсуждение открыли — значит прочитали. Убираем сообщения этой операции из
+// отметки сразу и не переспрашивая сервер: он об этом уже знает, а человек не
+// должен видеть напоминание о том, что только что прочитал. Иначе отметка
+// висела бы до следующего обмена и человек ходил бы проверять пустоту.
+void forgetUnreadCommentsOf(String transactionPk) {
+  unreadComments.value = unreadComments.value
+      .where((comment) => comment.transactionPk != transactionPk)
+      .toList(growable: false);
+}

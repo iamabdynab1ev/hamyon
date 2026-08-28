@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:easy_localization/easy_localization.dart';
 
 import 'package:hamyon/struct/businessAccounts.dart';
+import 'package:hamyon/struct/familyRequests.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/serverErrors.dart';
 import 'package:hamyon/struct/settings.dart';
@@ -461,8 +462,9 @@ class FamilyServer {
   // Записи из базы здесь не трогаем: решает человек, а не этот метод. Спрашивает
   // об этом экран выхода.
   static Future<void> signOut() async {
-    // Чужие дела в памяти следующему вошедшему не нужны.
+    // Чужие дела и чужие отметки в памяти следующему вошедшему не нужны.
     forgetAccounts();
+    forgetFamilySignals();
     await sharedPreferences.remove("dateOfLastSyncedWithClient");
     appStateSettings["lastSynced"] = null;
     await _storeSession(null, "");

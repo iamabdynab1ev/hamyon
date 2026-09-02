@@ -157,14 +157,14 @@ class AboutPageState extends State<AboutPage> {
 
     List<Widget> translators = [
       TranslationInfoBox(
-        title: "Italian",
+        languageCode: "it",
         list: [
           "Thomas B.",
           "Mattia A.",
         ],
       ),
       TranslationInfoBox(
-        title: "Polish",
+        languageCode: "pl",
         list: [
           "Michał S.",
           "Michał P.",
@@ -172,19 +172,19 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Serbian",
+        languageCode: "sr",
         list: [
           "Jovan P.",
         ],
       ),
       TranslationInfoBox(
-        title: "Swahili",
+        languageCode: "sw",
         list: [
           "Anthony K.",
         ],
       ),
       TranslationInfoBox(
-        title: "German",
+        languageCode: "de",
         list: [
           "Fabian S.",
           "Christian R.",
@@ -193,7 +193,7 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Arabic",
+        languageCode: "ar",
         list: [
           "Dorra Y.",
           "Ammar N.",
@@ -202,7 +202,7 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Portuguese",
+        languageCode: "pt",
         list: [
           "Alexander G.",
           "Jean J.",
@@ -213,25 +213,25 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Bulgarian",
+        languageCode: "bg",
         list: [
           "Денислав C.",
         ],
       ),
       TranslationInfoBox(
-        title: "Chinese (Simplified)",
+        languageCode: "zh",
         list: [
           "Clyde",
         ],
       ),
       TranslationInfoBox(
-        title: "Chinese (Traditional)",
+        languageCode: "zh_Hant",
         list: [
           "qazlll456",
         ],
       ),
       TranslationInfoBox(
-        title: "Hindi",
+        languageCode: "hi",
         list: [
           "Dikshant S.",
           "Nikunj K.",
@@ -239,13 +239,13 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Vietnamese",
+        languageCode: "vi",
         list: [
           "Ng. Anh",
         ],
       ),
       TranslationInfoBox(
-        title: "French",
+        languageCode: "fr",
         list: [
           "Antoine C.",
           "Fabien H.",
@@ -253,13 +253,13 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Indonesian",
+        languageCode: "id",
         list: [
           "Gusairi P.",
         ],
       ),
       TranslationInfoBox(
-        title: "Ukrainian",
+        languageCode: "uk",
         list: [
           "Chris M.",
           "Yurii S.",
@@ -267,7 +267,7 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Russian",
+        languageCode: "ru",
         list: [
           "Ilya A.",
           "Konstantin B.",
@@ -276,14 +276,14 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Romanian",
+        languageCode: "ro",
         list: [
           "Valentin G.",
           "Tarciziu",
         ],
       ),
       TranslationInfoBox(
-        title: "Spanish",
+        languageCode: "es",
         list: [
           "Pablo S.",
           "Gonzalo R.",
@@ -291,112 +291,112 @@ class AboutPageState extends State<AboutPage> {
         ],
       ),
       TranslationInfoBox(
-        title: "Swedish",
+        languageCode: "sv",
         list: [
           "Anna M.",
         ],
       ),
       TranslationInfoBox(
-        title: "Danish",
+        languageCode: "da",
         list: [
           "Mittheo",
         ],
       ),
       TranslationInfoBox(
-        title: "Turkish",
+        languageCode: "tr",
         list: [
           "Serdar A.",
         ],
       ),
       TranslationInfoBox(
-        title: "Slovak",
+        languageCode: "sk",
         list: [
           "Igor V.",
         ],
       ),
       TranslationInfoBox(
-        title: "Macedonian",
+        languageCode: "mk",
         list: [
           "Andrej A.",
         ],
       ),
       TranslationInfoBox(
-        title: "Czech",
+        languageCode: "cs",
         list: [
           "Kamil T.",
           "Hana B.",
         ],
       ),
       TranslationInfoBox(
-        title: "Hebrew",
+        languageCode: "he",
         list: [
           "Happy Bear",
         ],
       ),
       TranslationInfoBox(
-        title: "Afrikaans",
+        languageCode: "af",
         list: [
           "Andrè B.",
         ],
       ),
       TranslationInfoBox(
-        title: "Filipino",
+        languageCode: "tl",
         list: [
           "Waren G.",
         ],
       ),
       TranslationInfoBox(
-        title: "Tamil",
+        languageCode: "ta",
         list: [
           "Mohamed A.",
         ],
       ),
       TranslationInfoBox(
-        title: "Japanese",
+        languageCode: "ja",
         list: [
           "Tetta N.",
         ],
       ),
       TranslationInfoBox(
-        title: "Hungarian",
+        languageCode: "hu",
         list: [
           "Döbröntei S.",
           "Myra S.",
         ],
       ),
       TranslationInfoBox(
-        title: "Thai",
+        languageCode: "th",
         list: [
           "Jateniphat U.",
         ],
       ),
       TranslationInfoBox(
-        title: "Gujarati",
+        languageCode: "gu",
         list: [
           "Darshan L.",
           "Harsh S.",
         ],
       ),
       TranslationInfoBox(
-        title: "Finnish",
+        languageCode: "fi",
         list: [
           "Mirko J.",
         ],
       ),
       TranslationInfoBox(
-        title: "Dutch",
+        languageCode: "nl",
         list: [
           "Niels S.",
         ],
       ),
       TranslationInfoBox(
-        title: "Malay",
+        languageCode: "ms",
         list: [
           "アリフ",
         ],
       ),
       TranslationInfoBox(
-        title: "Sinhala",
+        languageCode: "si",
         list: [
           "Bhagya S.",
         ],
@@ -894,20 +894,27 @@ Future clearDatabase(BuildContext context) async {
   restartAppPopup(context);
 }
 
+// Благодарность тем, кто перевёл приложение. Названия языков берём те же, что
+// показывает выбор языка в настройках: каждый язык назван на себе самом.
+//
+// Раньше здесь стояли английские названия — «Italian», «Polish», — и на
+// русском экране половина страницы «О приложении» оказывалась на английском.
 class TranslationInfoBox extends StatelessWidget {
   const TranslationInfoBox({
     Key? key,
-    required this.title,
+    required this.languageCode,
     this.list,
   }) : super(key: key);
 
-  final String title;
+  final String languageCode;
   final List<String>? list;
 
   @override
   Widget build(BuildContext context) {
     return AboutInfoBox(
-      title: title,
+      // Названия подгружаются из файла при запуске. Не успели — показываем код
+      // языка: короткая непонятная строка лучше пустой строки без заголовка.
+      title: (languageNamesJSON[languageCode] ?? languageCode).toString(),
       list: list,
       listTextColor: getColor(context, "black").withOpacity(0.5),
       padding: EdgeInsetsDirectional.symmetric(horizontal: 7.5, vertical: 5),

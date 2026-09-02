@@ -1342,5 +1342,6 @@
   "srv-member-name-required": "Номи кормандро нависед",
   "srv-member-name-too-long": "Номи корманд хеле дароз аст",
   "phone-number": "Рақами телефон",
-  "srv-login-must-be-phone": "Бо рақами телефон ба қайд гиред — пас аз +992 нӯҳ рақам"
+  "srv-login-must-be-phone": "Бо рақами телефон ба қайд гиред — пас аз +992 нӯҳ рақам",
+  "no-name": "Бе ном"
 }

@@ -1342,5 +1342,6 @@
   "srv-member-name-required": "Xodimning ismini kiriting",
   "srv-member-name-too-long": "Xodimning ismi juda uzun",
   "phone-number": "Telefon raqami",
-  "srv-login-must-be-phone": "Telefon raqami bilan roʻyxatdan oʻting — +992 dan keyin toʻqqiz raqam"
+  "srv-login-must-be-phone": "Telefon raqami bilan roʻyxatdan oʻting — +992 dan keyin toʻqqiz raqam",
+  "no-name": "Nomsiz"
 }

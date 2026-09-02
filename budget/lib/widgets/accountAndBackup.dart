@@ -563,7 +563,7 @@ class _BackupManagementState extends State<BackupManagement> {
                                       bottom: 5,
                                     ),
                                     child: CodeBlock(
-                                        text: (file.value.name ?? "No name")),
+                                        text: (file.value.name ?? "no-name".tr())),
                                   ),
                                   description: "load-backup-warning".tr(),
                                   icon: appStateSettings["outlinedIcons"]
@@ -661,7 +661,7 @@ class _BackupManagementState extends State<BackupManagement> {
                                                         " " +
                                                         "sync"
                                                     : file.value.name ??
-                                                        "No name"),
+                                                        "no-name".tr()),
                                                 fontSize: 14,
                                                 maxLines: 2,
                                               ),
@@ -778,7 +778,7 @@ class _BackupManagementState extends State<BackupManagement> {
                                                       child: CodeBlock(
                                                         text: (file.value
                                                                     .name ??
-                                                                "No name") +
+                                                                "no-name".tr()) +
                                                             "\n" +
                                                             (file.value.sizeBytes /
                                                                     (1024 * 1024))
@@ -807,7 +807,7 @@ class _BackupManagementState extends State<BackupManagement> {
                                                             description: (file
                                                                     .value
                                                                     .name ??
-                                                                "No name"),
+                                                                "no-name".tr()),
                                                             icon: Icons
                                                                 .delete_rounded),
                                                       );

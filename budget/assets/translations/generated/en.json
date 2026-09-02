@@ -1342,5 +1342,6 @@
   "srv-member-name-required": "Enter the worker's name",
   "srv-member-name-too-long": "The worker's name is too long",
   "phone-number": "Phone number",
-  "srv-login-must-be-phone": "Sign up with your phone number — nine digits after +992"
+  "srv-login-must-be-phone": "Sign up with your phone number — nine digits after +992",
+  "no-name": "No name"
 }

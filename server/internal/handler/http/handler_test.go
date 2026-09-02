@@ -27,8 +27,9 @@ func newTestHandler(t *testing.T) *Handler {
 		MaxUploadSize:    1 << 20,
 		MaxFamilyStorage: 1 << 30,
 		AllowedOrigins:   []string{"*"},
-		// Проверка потолка регистраций опирается на это число.
+		// Проверки потолков опираются на эти числа.
 		RegisterLimitPerHour: 20,
+		SignInLimitPer5Min:   20,
 	}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 

@@ -4,18 +4,16 @@ import 'package:hamyon/struct/familyRequests.dart';
 import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/widgets/attentionBadge.dart';
 
-// Отметка на панели — единственное, из чего человек узнаёт, что его ждут:
-// уведомлений на телефон нет. Работник, пришедший по коду, до подтверждения
-// сидит на экране ожидания и работать не может, а вопрос руководителя «что это
-// за расход?» без отметки останется без ответа.
+// Отметка на панели — единственное, из чего работник узнаёт, что руководитель
+// спросил его о расходе: уведомлений на телефон нет.
 //
-// Поэтому проверяем ровно то, от чего это зависит: пусто — отметки нет,
-// появилось хоть что-то — отметка есть, и число на ней складывает и запросы на
-// доступ, и непрочитанные сообщения.
+// Проверяем ровно то, от чего это зависит: пусто — отметки нет, появилось
+// сообщение — отметка есть с их числом, прочитал — гаснет.
 
-TransactionComment message(String id) => TransactionComment(
+TransactionComment message(String id, {String on = "операция-1"}) =>
+    TransactionComment(
       id: id,
-      transactionPk: "1",
+      transactionPk: on,
       authorId: "автор",
       authorName: "Руководитель",
       body: "что это за расход?",
@@ -40,38 +38,22 @@ void main() {
     expect(find.byIcon(Icons.more_horiz), findsOneWidget);
   });
 
-  testWidgets("ждущий доступа зажигает отметку", (WidgetTester tester) async {
-    await tester.pumpWidget(underTest());
-    pendingAccessRequests.value = 1;
-    await tester.pump();
-
-    expect(find.text("1"), findsOneWidget);
-  });
-
-  testWidgets("непрочитанное сообщение зажигает отметку",
+  testWidgets("непрочитанные сообщения зажигают отметку с их числом",
       (WidgetTester tester) async {
     await tester.pumpWidget(underTest());
     unreadComments.value = [message("a"), message("b")];
     await tester.pump();
 
     expect(find.text("2"), findsOneWidget);
-  });
-
-  testWidgets("число складывает запросы и сообщения",
-      (WidgetTester tester) async {
-    await tester.pumpWidget(underTest());
-    pendingAccessRequests.value = 2;
-    unreadComments.value = [message("a")];
-    await tester.pump();
-
-    expect(find.text("3"), findsOneWidget);
+    // Отметка не должна закрывать собой сам раздел — иначе непонятно, куда
+    // нажимать.
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
   });
 
   testWidgets("разобрались — отметка гаснет", (WidgetTester tester) async {
-    pendingAccessRequests.value = 3;
     unreadComments.value = [message("a")];
     await tester.pumpWidget(underTest());
-    expect(find.text("4"), findsOneWidget);
+    expect(find.text("1"), findsOneWidget);
 
     forgetFamilySignals();
     await tester.pump();
@@ -85,24 +67,8 @@ void main() {
   testWidgets("прочитанное обсуждение уходит из отметки",
       (WidgetTester tester) async {
     unreadComments.value = [
-      TransactionComment(
-        id: "a",
-        transactionPk: "операция-1",
-        authorId: "автор",
-        authorName: "Руководитель",
-        body: "что это за расход?",
-        createdAt: DateTime(2026, 1, 1),
-        isRead: false,
-      ),
-      TransactionComment(
-        id: "b",
-        transactionPk: "операция-2",
-        authorId: "автор",
-        authorName: "Руководитель",
-        body: "а это?",
-        createdAt: DateTime(2026, 1, 1),
-        isRead: false,
-      ),
+      message("a", on: "операция-1"),
+      message("b", on: "операция-2"),
     ];
     await tester.pumpWidget(underTest());
     expect(find.text("2"), findsOneWidget);
@@ -111,15 +77,5 @@ void main() {
     await tester.pump();
 
     expect(find.text("1"), findsOneWidget);
-  });
-
-  testWidgets("значок раздела виден и с отметкой", (WidgetTester tester) async {
-    await tester.pumpWidget(underTest());
-    pendingAccessRequests.value = 1;
-    await tester.pump();
-
-    // Отметка не должна закрывать собой сам раздел — иначе непонятно, куда
-    // нажимать.
-    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
   });
 }

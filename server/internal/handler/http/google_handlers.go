@@ -11,9 +11,6 @@ import (
 
 type googleSignInRequest struct {
 	IDToken string `json:"idToken"`
-	// JoinCode заполняется, когда человека позвал главный. Пустой код означает,
-	// что человек заводит себя сам и становится главным у себя.
-	JoinCode string `json:"joinCode"`
 }
 
 // googleSignIn — вход или регистрация через учётную запись Google.
@@ -44,34 +41,24 @@ func (h *Handler) googleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := h.findOrCreateGoogleUser(r, identity, req.JoinCode)
+	// Кода приглашения здесь больше нет: позвать человека можно только кодом
+	// дела, а он работает без регистрации и один раз. Вход через Google — это
+	// свой главный аккаунт и ничего больше.
+	user, err := h.findOrCreateGoogleUser(r, identity)
 	if err != nil {
 		h.writeDomainError(w, err)
 		return
 	}
 
-	if user.Status == domain.StatusPending {
-		writeJSON(w, http.StatusAccepted, map[string]any{
-			"status": string(user.Status),
-			"user":   user,
-		})
-		return
-	}
 	if !user.IsActive() {
 		writeError(w, http.StatusForbidden, "account is disabled")
 		return
 	}
 
-	joinCode := ""
-	if user.Role == domain.RoleOwner {
-		if family, err := h.repo.Family(r.Context(), user.FamilyID); err == nil {
-			joinCode = family.JoinCode
-		}
-	}
-	h.respondWithSession(w, r, user, joinCode)
+	h.respondWithSession(w, r, user)
 }
 
-func (h *Handler) findOrCreateGoogleUser(r *http.Request, identity auth.GoogleIdentity, rawJoinCode string) (domain.User, error) {
+func (h *Handler) findOrCreateGoogleUser(r *http.Request, identity auth.GoogleIdentity) (domain.User, error) {
 	ctx := r.Context()
 
 	// Свой по идентификатору Google — обычный повторный вход.
@@ -98,10 +85,10 @@ func (h *Handler) findOrCreateGoogleUser(r *http.Request, identity auth.GoogleId
 		}
 	}
 
-	return h.createGoogleUser(r, identity, rawJoinCode)
+	return h.createGoogleUser(r, identity)
 }
 
-func (h *Handler) createGoogleUser(r *http.Request, identity auth.GoogleIdentity, rawJoinCode string) (domain.User, error) {
+func (h *Handler) createGoogleUser(r *http.Request, identity auth.GoogleIdentity) (domain.User, error) {
 	ctx := r.Context()
 
 	login := auth.NormalizeLogin(identity.Email)
@@ -115,12 +102,6 @@ func (h *Handler) createGoogleUser(r *http.Request, identity auth.GoogleIdentity
 	}
 	if len(name) > maxNameLength {
 		name = name[:maxNameLength]
-	}
-
-	// Разбираем код так же, как при входе по паролю: его диктуют вслух и
-	// переписывают с чужого экрана, поэтому пробелы и дефисы внутри неизбежны.
-	if joinCode := auth.NormalizeJoinCode(rawJoinCode); joinCode != "" {
-		return h.repo.JoinFamilyWithGoogle(ctx, joinCode, login, name, identity.Subject, identity.Email)
 	}
 
 	code, err := auth.GenerateJoinCode()

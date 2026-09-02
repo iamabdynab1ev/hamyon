@@ -71,7 +71,7 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 		h.writeDomainError(w, err)
 		return
 	}
-	h.respondWithSession(w, r, updated, "")
+	h.respondWithSession(w, r, updated)
 }
 
 // setMemberPassword — главный задаёт клиенту новый пароль. Забытый пароль

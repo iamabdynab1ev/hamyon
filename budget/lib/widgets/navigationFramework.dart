@@ -336,7 +336,7 @@ Future<bool> runAllCloudFunctions(BuildContext context,
   // Раньше её зажигала только та страница, на которую она и указывает, —
   // значит увидеть её можно было, лишь уже дойдя до нужного места.
   // Ошибки внутри проглатываются, задерживать обмен незачем.
-  unawaited(refreshFamilySignals());
+  unawaited(refreshUnreadComments());
 
   Future.delayed(Duration(milliseconds: 2000), () {
     runningCloudFunctions = false;

@@ -13,10 +13,7 @@ func TestCommentsAreADiscussion(t *testing.T) {
 	ctx := context.Background()
 
 	owner := makeFamily(t, repo, "1")
-	member, err := repo.JoinFamily(ctx, "CODE1", "mama", "Мама", "hash")
-	if err != nil {
-		t.Fatalf("join family: %v", err)
-	}
+	member := makeWorker(t, repo, owner, "1", "Мама")
 
 	// Главный спрашивает прямо в операции, автор операции отвечает там же.
 	question, err := repo.AddComment(ctx, owner.FamilyID, owner.ID, "tx-1", "Что это за расход?")
@@ -78,10 +75,7 @@ func TestUnreadCountsOnlyOtherPeople(t *testing.T) {
 	ctx := context.Background()
 
 	owner := makeFamily(t, repo, "1")
-	member, err := repo.JoinFamily(ctx, "CODE1", "mama", "Мама", "hash")
-	if err != nil {
-		t.Fatalf("join family: %v", err)
-	}
+	member := makeWorker(t, repo, owner, "1", "Мама")
 
 	if _, err := repo.AddComment(ctx, owner.FamilyID, owner.ID, "tx-1", "вопрос"); err != nil {
 		t.Fatalf("add comment: %v", err)
@@ -123,10 +117,7 @@ func TestMarkCommentsRead(t *testing.T) {
 	ctx := context.Background()
 
 	owner := makeFamily(t, repo, "1")
-	member, err := repo.JoinFamily(ctx, "CODE1", "mama", "Мама", "hash")
-	if err != nil {
-		t.Fatalf("join family: %v", err)
-	}
+	member := makeWorker(t, repo, owner, "1", "Мама")
 
 	for _, body := range []string{"первый", "второй"} {
 		if _, err := repo.AddComment(ctx, owner.FamilyID, owner.ID, "tx-1", body); err != nil {
@@ -180,127 +171,12 @@ func TestCommentsGoAwayWithTheFamily(t *testing.T) {
 	}
 }
 
-func TestLinkToFamily(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-
-	// Каждый регистрируется сам и становится главным у себя.
-	boss := makeFamily(t, repo, "1")
-	joiner := makeFamily(t, repo, "2")
-	oldFamilyID := joiner.FamilyID
-
-	linked, err := repo.LinkToFamily(ctx, joiner.ID, "CODE1")
-	if err != nil {
-		t.Fatalf("link: %v", err)
-	}
-	// Кто дал код, тот и главный: вошедший становится участником.
-	if linked.FamilyID != boss.FamilyID {
-		t.Fatalf("landed in family %q, want %q", linked.FamilyID, boss.FamilyID)
-	}
-	if linked.Role != domain.RoleMember {
-		t.Fatalf("role = %q, want member", linked.Role)
-	}
-
-	// Прежняя семья опустела и должна исчезнуть вместе со своими файлами.
-	var left int
-	if err := repo.pool.QueryRow(ctx,
-		`SELECT count(*) FROM families WHERE id = $1`, oldFamilyID).Scan(&left); err != nil {
-		t.Fatalf("count: %v", err)
-	}
-	if left != 0 {
-		t.Fatal("the empty family was left behind")
-	}
-}
-
-func TestLinkToFamilyRefusals(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-
-	boss := makeFamily(t, repo, "1")
-	joiner := makeFamily(t, repo, "2")
-
-	if _, err := repo.LinkToFamily(ctx, joiner.ID, "NOSUCHCODE"); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("unknown code gave %v", err)
-	}
-	// Свой собственный код — человек уже в этой семье.
-	if _, err := repo.LinkToFamily(ctx, joiner.ID, "CODE2"); !errors.Is(err, domain.ErrAlreadyInFamily) {
-		t.Fatalf("own code gave %v", err)
-	}
-
-	// К нему самому уже кто-то присоединился: уйдя, он оставил бы этих людей
-	// без главного.
-	if _, err := repo.JoinFamily(ctx, "CODE2", "syn", "Сын", "hash"); err != nil {
-		t.Fatalf("join: %v", err)
-	}
-	if _, err := repo.LinkToFamily(ctx, joiner.ID, "CODE1"); !errors.Is(err, domain.ErrHasOwnMembers) {
-		t.Fatalf("leaving with followers gave %v", err)
-	}
-
-	// А тот, кто к нему присоединился, никого за собой не тянет — ему можно.
-	follower, _, err := repo.UserByLogin(ctx, "syn")
-	if err != nil {
-		t.Fatalf("user by login: %v", err)
-	}
-	if _, err := repo.LinkToFamily(ctx, follower.ID, "CODE1"); err != nil {
-		t.Fatalf("a follower could not move: %v", err)
-	}
-	_ = boss
-}
-
-// Уходя, участник забирает только себя. Прежде здесь была ошибка: прежняя семья
-// удалялась всегда, и уход одного человека сносил семью главного вместе с
-// файлами синхронизации и вложениями всех остальных.
-func TestLeavingDoesNotDestroyTheFamily(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-
-	boss := makeFamily(t, repo, "1")
-	other := makeFamily(t, repo, "2")
-
-	member, err := repo.JoinFamily(ctx, "CODE1", "mama", "Мама", "hash")
-	if err != nil {
-		t.Fatalf("join: %v", err)
-	}
-	if err := repo.UpsertSyncFile(ctx, boss.FamilyID, boss.ID,
-		"sync-boss.sqlite", "sync", "key-1", 100, true); err != nil {
-		t.Fatalf("upsert: %v", err)
-	}
-
-	if _, err := repo.LinkToFamily(ctx, member.ID, "CODE2"); err != nil {
-		t.Fatalf("member could not leave: %v", err)
-	}
-
-	// Семья главного на месте вместе со своими файлами.
-	if _, err := repo.Family(ctx, boss.FamilyID); err != nil {
-		t.Fatalf("the family of the owner is gone: %v", err)
-	}
-	files, err := repo.SyncFiles(ctx, boss.FamilyID, "")
-	if err != nil {
-		t.Fatalf("sync files: %v", err)
-	}
-	if len(files) != 1 {
-		t.Fatalf("the owner has %d files left, want 1", len(files))
-	}
-
-	members, err := repo.Members(ctx, boss.FamilyID)
-	if err != nil {
-		t.Fatalf("members: %v", err)
-	}
-	if len(members) != 1 || members[0].ID != boss.ID {
-		t.Fatalf("members left: %+v", members)
-	}
-	_ = other
-}
-
 func TestEditAndDeleteOwnCommentOnly(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
 
 	boss := makeFamily(t, repo, "1")
-	client, err := repo.JoinFamily(ctx, "CODE1", "client", "Далер", "hash")
-	if err != nil {
-		t.Fatalf("join: %v", err)
-	}
+	client := makeWorker(t, repo, boss, "1", "Далер")
 
 	mine, err := repo.AddComment(ctx, boss.FamilyID, boss.ID, "tx-1", "было")
 	if err != nil {

@@ -31,31 +31,6 @@ func TestGoogleUserRegistersAsOwner(t *testing.T) {
 	}
 }
 
-func TestGoogleUserByCodeWaitsForApproval(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-
-	makeFamily(t, repo, "1")
-
-	client, err := repo.JoinFamilyWithGoogle(ctx, "CODE1",
-		"daler@example.com", "Далер", "google-sub-2", "daler@example.com")
-	if err != nil {
-		t.Fatalf("join: %v", err)
-	}
-	// Через Google или паролем — правило одно: пускает главный.
-	if client.Status != domain.StatusPending {
-		t.Fatalf("status = %q, want pending", client.Status)
-	}
-	if client.Role != domain.RoleMember {
-		t.Fatalf("role = %q, want member", client.Role)
-	}
-
-	if _, err := repo.JoinFamilyWithGoogle(ctx, "NOSUCH",
-		"other@example.com", "Кто-то", "google-sub-3", "other@example.com"); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("unknown code gave %v", err)
-	}
-}
-
 // Человек завёлся с паролем, потом нажал «Войти через Google» с той же почтой.
 // Это он же — должна открыться его запись, а не появиться вторая.
 func TestGoogleAttachesToAnExistingAccount(t *testing.T) {

@@ -18,7 +18,6 @@ func TestCommentRoutesNeedAToken(t *testing.T) {
 		{http.MethodGet, "/api/v1/transactions/tx-1/comments"},
 		{http.MethodPost, "/api/v1/transactions/tx-1/comments"},
 		{http.MethodPost, "/api/v1/transactions/tx-1/comments/read"},
-		{http.MethodPost, "/api/v1/family/link"},
 	} {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
 			response := do(t, routes, route.method, route.path, "", nil)

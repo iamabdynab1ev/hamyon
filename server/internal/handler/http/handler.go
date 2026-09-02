@@ -53,7 +53,7 @@ func New(cfg config.Config, repo *repository.Repository, store *storage.Store, l
 		repo:           repo,
 		store:          store,
 		log:            log,
-		signInLimiter:  newLimiter(20, 5*time.Minute),
+		signInLimiter:  newLimiter(cfg.SignInLimitPer5Min, 5*time.Minute),
 		accountLimiter: newLimiter(20, 15*time.Minute),
 		// Потолок берётся из настройки: на рабочем сервере он строгий, а у
 		// разработчика поднимается — иначе набор проверок, заводящий по
@@ -100,8 +100,6 @@ func (h *Handler) Routes() http.Handler {
 	router.Route("/api/v1", func(api chi.Router) {
 		api.With(h.limitByIP(h.registerLimiter)).
 			Post("/auth/register-family", h.registerFamily)
-		api.With(h.limitByIP(h.signInLimiter)).
-			Post("/auth/join-family", h.joinFamily)
 		// Вход работника по коду дела: ни логина, ни пароля он не придумывает.
 		// Считаем его как вход, а не как регистрацию: кода дела не существует,
 		// пока руководитель не открыл дело, и перебирать по этой двери можно
@@ -121,10 +119,10 @@ func (h *Handler) Routes() http.Handler {
 
 			private.Get("/me", h.me)
 			private.Get("/family/members", h.members)
-			private.Post("/family/link", h.linkFamily)
-			private.Get("/family/requests", h.pendingMembers)
-			private.Post("/family/requests/{userID}/approve", h.approveMember)
-			private.Post("/family/requests/{userID}/reject", h.rejectMember)
+			// Ни ссылки на чужую семью, ни согласия на доступ здесь больше нет.
+			// Позвать человека можно только кодом дела, а по нему он входит
+			// сразу: руководитель сам его завёл, когда открывал дело, и второй
+			// раз подтверждать нечего.
 			private.Post("/family/members/{userID}/active", h.setMemberActive)
 			private.Delete("/family/members/{userID}", h.removeMember)
 			// Перевод работника на другое дело: живой человек меняет дела чаще,

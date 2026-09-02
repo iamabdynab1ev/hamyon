@@ -3,11 +3,9 @@ import 'dart:async';
 import 'package:hamyon/main.dart';
 import 'package:hamyon/colors.dart';
 import 'package:hamyon/functions.dart';
-import 'package:hamyon/struct/familyRequests.dart';
 import 'package:hamyon/struct/familyServer.dart';
 import 'package:hamyon/struct/languageMap.dart';
 import 'package:hamyon/struct/settings.dart';
-import 'package:hamyon/widgets/accessRequestsDot.dart';
 import 'package:hamyon/widgets/button.dart';
 import 'package:hamyon/widgets/framework/pageFramework.dart';
 import 'package:hamyon/widgets/globalSnackbar.dart';
@@ -72,11 +70,6 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
   bool isBusy = false;
   bool googleAvailable = false;
 
-  // Пока главный не согласился, работать нечем. Экран ждёт и сам входит, как
-  // только доступ откроют, — человеку не нужно гадать, когда пробовать снова.
-  bool waitingForApproval = false;
-  Timer? approvalTimer;
-
   String serverUrl = "";
   // Поле адреса показываем, только когда в сборку он не вшит: иначе человеку
   // пришлось бы вводить то, чего он не знает.
@@ -94,12 +87,6 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
         : FamilyServer.defaultServerUrl;
     showServerField = serverUrl.isEmpty;
     checkGoogleAvailable();
-  }
-
-  @override
-  void dispose() {
-    approvalTimer?.cancel();
-    super.dispose();
   }
 
   // Кнопку Google показываем, только если сервер для неё настроен: иначе она
@@ -144,38 +131,20 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
         return;
       }
 
-      if (joinCode.trim().isEmpty) {
-        // Без кода человек заводит себя сам и становится главным у себя.
-        final FamilySession session = await FamilyServer.registerFamily(
-            serverUrl: serverUrl,
-            familyName: name,
-            login: login,
-            name: name,
-            password: password);
-        // Код показываем сразу и один раз: узнать его потом неоткуда, на
-        // сервере лежит только хеш.
-        if (mounted && session.recoveryCode.isNotEmpty) {
-          await showRecoveryCode(context, session.recoveryCode);
-        }
-        widget.onSignedIn();
-        return;
-      }
-
-      // Записи с этого устройства уедут к главному при первой же
-      // синхронизации. Спрашиваем заранее: человек мог вести здесь личные
-      // траты и не ждать, что их увидит кто-то ещё.
-      final bool? keepRecords = await askWhatToDoWithRecords();
-      if (keepRecords == null) return;
-
-      await FamilyServer.requestAccess(
+      // Регистрация — это всегда свой главный аккаунт. Кода здесь нет: по коду
+      // входят без регистрации, на соседней вкладке.
+      final FamilySession session = await FamilyServer.registerFamily(
           serverUrl: serverUrl,
-          joinCode: joinCode,
+          familyName: name,
           login: login,
           name: name,
           password: password);
-
-      if (keepRecords == false) await database.deleteEverything();
-      startWaitingForApproval();
+      // Код восстановления показываем сразу и один раз: узнать его потом
+      // неоткуда, на сервере лежит только хеш.
+      if (mounted && session.recoveryCode.isNotEmpty) {
+        await showRecoveryCode(context, session.recoveryCode);
+      }
+      widget.onSignedIn();
     } catch (error) {
       showError(error);
     } finally {
@@ -298,13 +267,9 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
   Future<void> signInWithGoogle(String idToken) async {
     setState(() => isBusy = true);
     try {
-      final bool signedIn = await FamilyServer.signInWithGoogle(
-          serverUrl: serverUrl, idToken: idToken, joinCode: joinCode);
-      if (signedIn) {
-        widget.onSignedIn();
-      } else {
-        startWaitingForApproval(withGoogle: true, idToken: idToken);
-      }
+      await FamilyServer.signInWithGoogle(
+          serverUrl: serverUrl, idToken: idToken);
+      widget.onSignedIn();
     } catch (error) {
       showError(error);
     } finally {
@@ -312,32 +277,8 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
     }
   }
 
-  void startWaitingForApproval({bool withGoogle = false, String idToken = ""}) {
-    setState(() => waitingForApproval = true);
-    approvalTimer?.cancel();
-    approvalTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
-      try {
-        if (withGoogle) {
-          final bool signedIn = await FamilyServer.signInWithGoogle(
-              serverUrl: serverUrl, idToken: idToken);
-          if (!signedIn) return;
-        } else {
-          await FamilyServer.login(
-              serverUrl: serverUrl, login: login, password: password);
-        }
-        approvalTimer?.cancel();
-        if (mounted) widget.onSignedIn();
-      } catch (_) {
-        // Пока не подтвердили, сервер отвечает отказом — это ожидаемо, ждём
-        // дальше и молчим, чтобы не пугать человека каждые пять секунд.
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (waitingForApproval) return buildWaiting(context);
-
     final bool isRegistering = mode == FamilyServerFormMode.register;
     final bool isByCode = mode == FamilyServerFormMode.byCode;
 
@@ -404,24 +345,15 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
               textColor: getColor(context, "textLight"),
             ),
           ],
+          // Кода приглашения здесь нет. Регистрация — это свой главный
+          // аккаунт: человек заводит себя, свои дела и своих работников.
+          // Пришедшему по коду регистрироваться не надо вовсе, ему на
+          // соседнюю вкладку.
           if (isRegistering) ...[
             TextInput(
               labelText: "full-name".tr(),
               onChanged: (value) => name = value,
               icon: Icons.person_outline_rounded,
-            ),
-            const SizedBox(height: 10),
-            TextInput(
-              labelText: "invite-code-optional".tr(),
-              onChanged: (value) => joinCode = value,
-              icon: Icons.key_outlined,
-            ),
-            const SizedBox(height: 5),
-            TextFont(
-              text: "invite-code-explanation".tr(),
-              fontSize: 13,
-              maxLines: 4,
-              textColor: getColor(context, "textLight"),
             ),
             const SizedBox(height: 10),
           ],
@@ -493,47 +425,6 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
     );
   }
 
-  Widget buildWaiting(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(20),
-      child: Column(
-        children: [
-          const SizedBox(height: 20),
-          Icon(
-            Icons.hourglass_top_rounded,
-            size: 60,
-            color: getColor(context, "textLight"),
-          ),
-          const SizedBox(height: 15),
-          TextFont(
-            text: "waiting-for-approval".tr(),
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-          ),
-          const SizedBox(height: 10),
-          TextFont(
-            text: "waiting-for-approval-description".tr(),
-            fontSize: 15,
-            textAlign: TextAlign.center,
-            maxLines: 5,
-            textColor: getColor(context, "textLight"),
-          ),
-          const SizedBox(height: 25),
-          const CircularProgressIndicator(),
-          const SizedBox(height: 25),
-          Button(
-            label: "cancel".tr(),
-            onTap: () {
-              approvalTimer?.cancel();
-              setState(() => waitingForApproval = false);
-            },
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class FamilyServerAccount extends StatefulWidget {
@@ -547,7 +438,6 @@ class FamilyServerAccount extends StatefulWidget {
 
 class _FamilyServerAccountState extends State<FamilyServerAccount> {
   List<FamilyMember>? members;
-  List<FamilyMember> requests = [];
 
   // Названия дел по их идентификаторам: в списке участников надо показать, кто
   // за каким бизнесом, а сам участник несёт только идентификатор.
@@ -564,13 +454,6 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
   Future<void> loadMembers() async {
     try {
       final List<FamilyMember> loaded = await FamilyServer.members();
-      // Запросы на доступ видит только главный, поэтому у остальных их даже не
-      // спрашиваем — сервер всё равно откажет.
-      final List<FamilyMember> waiting =
-          FamilyServer.isOwner ? await FamilyServer.accessRequests() : [];
-      // Список только что перечитан — держим счётчик точки в согласии с ним,
-      // иначе она осталась бы гореть после того, как всех уже пустили.
-      pendingAccessRequests.value = waiting.length;
 
       // Названия дел нужны тут же, рядом со списком: иначе участник показан
       // идентификатором счёта, который человеку ничего не говорит.
@@ -583,61 +466,11 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
       if (mounted) {
         setState(() {
           members = loaded;
-          requests = waiting;
           businessNames = names;
         });
       }
     } on FamilyServerException catch (e) {
       if (mounted) setState(() => loadError = e.message);
-    }
-  }
-
-  // Уже вошедший вводит чужой код и переходит к тому, кто его дал.
-  Future<void> askForOwnerCode() async {
-    String entered = "";
-    final dynamic result = await openBottomSheet(
-      context,
-      PopupFramework(
-        title: "join-someone".tr(),
-        subtitle: "join-someone-description".tr(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextInput(
-              labelText: "invite-code".tr(),
-              onChanged: (value) => entered = value,
-              onSubmitted: (_) => popRoute(context, true),
-              icon: Icons.key_outlined,
-            ),
-            const SizedBox(height: 15),
-            Button(
-              label: "join-someone".tr(),
-              onTap: () => popRoute(context, true),
-            ),
-          ],
-        ),
-      ),
-    );
-    final String code = result == true ? entered : "";
-    if (code.trim().isEmpty) return;
-
-    setState(() => isBusy = true);
-    try {
-      await FamilyServer.linkToOwner(code.trim());
-      await loadMembers();
-      openSnackbar(SnackbarMessage(
-        title: "join-someone".tr(),
-        icon: Icons.check_rounded,
-      ));
-      widget.onChanged();
-    } on FamilyServerException catch (e) {
-      openSnackbar(SnackbarMessage(
-        title: "an-error-occured".tr(),
-        description: e.message,
-        icon: Icons.error_outline_rounded,
-      ));
-    } finally {
-      if (mounted) setState(() => isBusy = false);
     }
   }
 
@@ -885,31 +718,6 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
     });
   }
 
-  Future<void> decideRequest(FamilyMember request, bool allow) async {
-    setState(() => isBusy = true);
-    try {
-      if (allow) {
-        await FamilyServer.approveAccess(request.id);
-      } else {
-        await FamilyServer.rejectAccess(request.id);
-      }
-      await loadMembers();
-      openSnackbar(SnackbarMessage(
-        title: allow ? "approve".tr() : "reject".tr(),
-        description: request.name,
-        icon: allow ? Icons.check_rounded : Icons.close_rounded,
-      ));
-    } on FamilyServerException catch (e) {
-      openSnackbar(SnackbarMessage(
-        title: "an-error-occured".tr(),
-        description: e.message,
-        icon: Icons.error_outline_rounded,
-      ));
-    } finally {
-      if (mounted) setState(() => isBusy = false);
-    }
-  }
-
   Future<void> toggleMember(FamilyMember member) async {
     try {
       await FamilyServer.setMemberActive(member.id, !member.isActive);
@@ -925,33 +733,9 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
 
   @override
   Widget build(BuildContext context) {
-    final String joinCode =
-        (appStateSettings["familyServerJoinCode"] ?? "").toString();
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (requests.isNotEmpty) ...[
-          Padding(
-            padding:
-                const EdgeInsetsDirectional.only(start: 13, top: 10, bottom: 5),
-            child: TextFont(
-              text: "access-requests".tr() +
-                  " (" +
-                  requests.length.toString() +
-                  ")",
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          for (FamilyMember request in requests)
-            AccessRequestRow(
-              request: request,
-              isBusy: isBusy,
-              onDecide: (allow) => decideRequest(request, allow),
-            ),
-          const SizedBox(height: 15),
-        ],
         SettingsContainer(
           title: FamilyServer.currentUserName,
           description: FamilyServer.currentUserLogin +
@@ -978,32 +762,9 @@ class _FamilyServerAccountState extends State<FamilyServerAccount> {
               ? Icons.attach_file_outlined
               : Icons.attach_file_rounded,
         ),
-        // Присоединиться к кому-то может только тот, за кем самим ещё никто
-        // не идёт: уйдя, он оставил бы своих клиентов без главного.
-        if (members != null && members!.length <= 1)
-          SettingsContainer(
-            title: "join-someone".tr(),
-            description: "join-someone-description".tr(),
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.link_outlined
-                : Icons.link_rounded,
-            onTap: askForOwnerCode,
-          ),
-        // Код приглашения выдаёт сервер только владельцу, поэтому у остальных
-        // этой строки просто нет.
-        if (FamilyServer.isOwner && joinCode.isNotEmpty)
-          SettingsContainer(
-            title: "invite-code".tr(),
-            description: joinCode,
-            icon: Icons.key_outlined,
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: joinCode));
-              openSnackbar(SnackbarMessage(
-                title: "copied-to-clipboard".tr(),
-                icon: Icons.copy_rounded,
-              ));
-            },
-          ),
+        // Общего кода семьи здесь больше нет: позвать человека можно только
+        // кодом дела, и живёт он на карточке самого дела — рядом с именем того,
+        // кому его диктуют.
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 13),
@@ -1153,28 +914,8 @@ class FamilyServerLoginButton extends StatefulWidget {
 }
 
 class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
-  // Считали ли мы ждущих для нынешнего входа. Кнопка живёт на экране и до
-  // входа, и после: посчитать один раз в initState мало — там ещё некого
-  // спрашивать, и точка так и не загоралась бы до перезапуска приложения.
-  bool countedForThisSession = false;
-
   void refreshState() {
     if (mounted) setState(() {});
-    refreshPendingAccessRequests();
-  }
-
-  // Считаем один раз на вход и уже после отрисовки: обращаться к сети прямо из
-  // build нельзя, а до входа спрашивать не у кого.
-  void countWaitingOnce() {
-    if (!FamilyServer.isSignedIn) {
-      countedForThisSession = false;
-      return;
-    }
-    if (countedForThisSession) return;
-    countedForThisSession = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      refreshPendingAccessRequests();
-    });
   }
 
   Future<void> openFamilyServer() async {
@@ -1212,14 +953,12 @@ class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
 
   @override
   Widget build(BuildContext context) {
-    countWaitingOnce();
 
     if (widget.navigationSidebarButton) {
       return NavigationSidebarButton(
         key: ValueKey(FamilyServer.isSignedIn),
         label: label,
         icon: icon,
-        trailing: const AccessRequestsDot(),
         onTap: ({VoidCallback? onNext}) => openFamilyServer(),
         isSelected: widget.isButtonSelected,
       );
@@ -1238,76 +977,6 @@ class FamilyServerLoginButtonState extends State<FamilyServerLoginButton> {
       title: label,
       icon: icon,
       onTap: openFamilyServer,
-    );
-  }
-}
-
-// Запрос на доступ: человек зарегистрировался по коду главного и ждёт решения.
-// Кнопки рядом с именем, чтобы решать не уходя с экрана.
-class AccessRequestRow extends StatelessWidget {
-  const AccessRequestRow({
-    required this.request,
-    required this.isBusy,
-    required this.onDecide,
-    super.key,
-  });
-
-  final FamilyMember request;
-  final bool isBusy;
-  final void Function(bool allow) onDecide;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding:
-          const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
-      child: Container(
-        padding: const EdgeInsetsDirectional.all(13),
-        decoration: BoxDecoration(
-          color: getColor(context, "lightDarkAccentHeavyLight"),
-          borderRadius: BorderRadiusDirectional.circular(15),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextFont(
-              text: request.name,
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-              maxLines: 2,
-            ),
-            const SizedBox(height: 2),
-            TextFont(
-              text: request.login + " · " + "wants-access".tr(),
-              fontSize: 14,
-              maxLines: 3,
-              textColor: getColor(context, "textLight"),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: Button(
-                    label: "approve".tr(),
-                    onTap: isBusy ? () {} : () => onDecide(true),
-                    expandedLayout: true,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Button(
-                    label: "reject".tr(),
-                    color: getColor(context, "lightDarkAccent"),
-                    textColor: getColor(context, "black"),
-                    onTap: isBusy ? () {} : () => onDecide(false),
-                    expandedLayout: true,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

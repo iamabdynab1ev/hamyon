@@ -82,34 +82,6 @@ func (r *Repository) CreateFamilyWithGoogleOwner(ctx context.Context, familyName
 	return user, nil
 }
 
-// JoinFamilyWithGoogle заводит пришедшего по коду. Работать он сможет, только
-// когда главный подтвердит — как и при регистрации с паролем.
-// JoinFamilyWithGoogle пускает по коду того, кто входит через Google. Код может
-// быть двух видов, и человек не обязан знать, какой ему дали: код счёта
-// закрепляет за одним делом, общий код семьи пускает ко всему. Ищем сначала
-// среди счетов — так же, как при входе по паролю.
-//
-// Раньше здесь искали только среди семей, и работник, которому дали код дела,
-// получал «семья не найдена» при верном коде.
-func (r *Repository) JoinFamilyWithGoogle(ctx context.Context, joinCode, login, name, googleSub, email string) (domain.User, error) {
-	// Только общий код семьи. Код дела сюда не подходит: по нему входят без
-	// регистрации и ровно один раз — иначе через Google можно было бы войти по
-	// уже погашенному коду, минуя счётчик, ради которого его и гасят.
-	var familyID string
-	err := r.pool.QueryRow(ctx,
-		`SELECT id FROM families WHERE join_code = $1`, joinCode,
-	).Scan(&familyID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.User{}, domain.ErrNotFound
-	}
-	if err != nil {
-		return domain.User{}, fmt.Errorf("repository google join lookup: %w", err)
-	}
-
-	return insertGoogleUser(ctx, r.pool, familyID, login, name, googleSub, email,
-		domain.RoleMember, domain.StatusPending)
-}
-
 func insertGoogleUser(ctx context.Context, q querier, familyID, login, name, googleSub, email string, role domain.Role, status domain.Status) (domain.User, error) {
 	return insertGoogleUserInAccount(ctx, q, familyID, login, name, googleSub, email, role, status, "")
 }

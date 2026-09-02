@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:hamyon/struct/familyRequests.dart';
+import 'package:hamyon/struct/familyServer.dart';
 
-// Отметка на значке раздела, за которым лежит то, что ждёт человека: запросы на
-// доступ у руководителя и новые сообщения в операциях у всех.
+// Отметка на значке раздела, за которым лежат новые сообщения в операциях.
 //
-// Раньше и то и другое было видно только внутри настроек — то есть там, куда
-// человек и так уже дошёл. Пока он туда не заглянет, работник, пришедший по
-// коду, сидит на экране ожидания и работать не может, а вопрос «что это за
-// расход?» остаётся без ответа. Уведомлений на телефон нет, значит увидеть это
-// он должен на том экране, где и так стоит.
+// Раньше их было видно только внутри настроек — то есть там, куда человек и так
+// уже дошёл. Пока он туда не заглянет, вопрос «что это за расход?» остаётся без
+// ответа. Уведомлений на телефон нет, значит увидеть его он должен на том
+// экране, где и так стоит.
 class AttentionBadge extends StatelessWidget {
   const AttentionBadge({required this.child, super.key});
 
@@ -16,16 +15,14 @@ class AttentionBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([pendingAccessRequests, unreadComments]),
-      builder: (BuildContext context, Widget? _) {
-        final int waiting =
-            pendingAccessRequests.value + unreadComments.value.length;
-        if (waiting <= 0) return child;
+    return ValueListenableBuilder<List<TransactionComment>>(
+      valueListenable: unreadComments,
+      builder: (context, unread, _) {
+        if (unread.isEmpty) return child;
 
-        // Число, а не точка: разница между «один ждёт» и «ждут семеро» решает,
+        // Число, а не точка: разница между «одно сообщение» и «семь» решает,
         // бросать ли дела сейчас.
-        return Badge.count(count: waiting, child: child);
+        return Badge.count(count: unread.length, child: child);
       },
     );
   }
@@ -38,14 +35,12 @@ class AttentionDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([pendingAccessRequests, unreadComments]),
-      builder: (BuildContext context, Widget? _) {
-        final int waiting =
-            pendingAccessRequests.value + unreadComments.value.length;
-        if (waiting <= 0) return const SizedBox.shrink();
+    return ValueListenableBuilder<List<TransactionComment>>(
+      valueListenable: unreadComments,
+      builder: (context, unread, _) {
+        if (unread.isEmpty) return const SizedBox.shrink();
 
-        return Badge.count(count: waiting);
+        return Badge.count(count: unread.length);
       },
     );
   }

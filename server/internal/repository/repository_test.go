@@ -65,6 +65,24 @@ func makeFamily(t *testing.T, repo *Repository, suffix string) domain.User {
 	return owner
 }
 
+// makeWorker заводит работника так, как это происходит на самом деле:
+// руководитель открывает дело и называет человека, тот входит по коду. Другого
+// пути в семью больше нет — ни регистрации по коду, ни согласия.
+func makeWorker(t *testing.T, repo *Repository, owner domain.User, suffix, name string) domain.User {
+	t.Helper()
+	ctx := context.Background()
+	code := "WORKCODE" + suffix
+	if _, err := repo.CreateAccount(ctx, owner.FamilyID, "wallet"+suffix,
+		"Дело "+suffix, name, code); err != nil {
+		t.Fatalf("create account: %v", err)
+	}
+	worker, err := repo.EnterByAccountCode(ctx, code, "device"+suffix, "hash")
+	if err != nil {
+		t.Fatalf("enter by code: %v", err)
+	}
+	return worker
+}
+
 func TestCreateFamilyWithOwner(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
@@ -108,32 +126,24 @@ func TestLoginIsTakenOnlyOnce(t *testing.T) {
 	}
 }
 
-func TestJoinFamily(t *testing.T) {
+// Работник попадает в семью только одним путём: руководитель открыл дело,
+// назвал человека, тот вошёл по коду. Регистрации по коду и согласия больше
+// нет — код работает без регистрации и один раз.
+func TestWorkerEntersTheFamily(t *testing.T) {
 	repo := newTestRepo(t)
-	ctx := context.Background()
 
 	owner := makeFamily(t, repo, "1")
+	member := makeWorker(t, repo, owner, "1", "Мама")
 
-	member, err := repo.JoinFamily(ctx, "CODE1", "mama", "Мама", "hash")
-	if err != nil {
-		t.Fatalf("join family: %v", err)
-	}
 	if member.Role != domain.RoleMember {
 		t.Fatalf("the joining person got role %q, want member", member.Role)
 	}
-	// Пришедший по коду сначала ждёт согласия главного.
-	if member.Status != domain.StatusPending {
-		t.Fatalf("status = %q, want pending", member.Status)
+	// Согласия ждать не надо: его завёл сам руководитель.
+	if member.Status != domain.StatusActive {
+		t.Fatalf("status = %q, want active", member.Status)
 	}
 	if member.FamilyID != owner.FamilyID {
 		t.Fatal("the joining person landed in a different family")
-	}
-
-	if _, err := repo.JoinFamily(ctx, "WRONGCODE", "syn", "Сын", "hash"); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("a wrong code gave %v, want ErrNotFound", err)
-	}
-	if _, err := repo.JoinFamily(ctx, "code1", "syn", "Сын", "hash"); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatal("a lowercase code was accepted, so the code is not case sensitive")
 	}
 }
 
@@ -142,10 +152,7 @@ func TestSetMemberActiveCannotTouchTheOwner(t *testing.T) {
 	ctx := context.Background()
 
 	owner := makeFamily(t, repo, "1")
-	member, err := repo.JoinFamily(ctx, "CODE1", "mama", "Мама", "hash")
-	if err != nil {
-		t.Fatalf("join family: %v", err)
-	}
+	member := makeWorker(t, repo, owner, "1", "Мама")
 
 	if err := repo.SetMemberActive(ctx, owner.FamilyID, member.ID, false); err != nil {
 		t.Fatalf("switch off a member: %v", err)
@@ -176,10 +183,7 @@ func TestUpsertSyncFileProtectsOtherDevices(t *testing.T) {
 	ctx := context.Background()
 
 	owner := makeFamily(t, repo, "1")
-	member, err := repo.JoinFamily(ctx, "CODE1", "mama", "Мама", "hash")
-	if err != nil {
-		t.Fatalf("join family: %v", err)
-	}
+	member := makeWorker(t, repo, owner, "1", "Мама")
 
 	const name = "sync-mama-device.sqlite"
 	if err := repo.UpsertSyncFile(ctx, owner.FamilyID, member.ID, name, "sync", "key-1", 100, false); err != nil {
@@ -193,10 +197,7 @@ func TestUpsertSyncFileProtectsOtherDevices(t *testing.T) {
 
 	// А чужой — нет: иначе один участник стёр бы несинхронизированные
 	// изменения другого.
-	third, err := repo.JoinFamily(ctx, "CODE1", "syn", "Сын", "hash")
-	if err != nil {
-		t.Fatalf("join family: %v", err)
-	}
+	third := makeWorker(t, repo, owner, "3", "Сын")
 	if err := repo.UpsertSyncFile(ctx, owner.FamilyID, third.ID, name, "sync", "key-2", 300, false); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("another member overwrote someone else's file: %v", err)
 	}

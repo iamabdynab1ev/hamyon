@@ -31,15 +31,12 @@ func TestOwnerResetsClientPassword(t *testing.T) {
 	ctx := context.Background()
 
 	boss := makeFamily(t, repo, "1")
-	client, err := repo.JoinFamily(ctx, "CODE1", "client", "Далер", "old-hash")
-	if err != nil {
-		t.Fatalf("join: %v", err)
-	}
+	client := makeWorker(t, repo, boss, "1", "Далер")
 
 	if err := repo.SetMemberPassword(ctx, boss.FamilyID, client.ID, "reset-hash"); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
-	_, hash, err := repo.UserByLogin(ctx, "client")
+	_, hash, err := repo.UserByLogin(ctx, client.Login)
 	if err != nil {
 		t.Fatalf("by login: %v", err)
 	}

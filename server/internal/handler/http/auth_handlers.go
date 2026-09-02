@@ -17,17 +17,6 @@ type registerFamilyRequest struct {
 	Password   string `json:"password"`
 }
 
-type linkFamilyRequest struct {
-	JoinCode string `json:"joinCode"`
-}
-
-type joinFamilyRequest struct {
-	JoinCode string `json:"joinCode"`
-	Login    string `json:"login"`
-	Name     string `json:"name"`
-	Password string `json:"password"`
-}
-
 type loginRequest struct {
 	Login    string `json:"login"`
 	Password string `json:"password"`
@@ -41,7 +30,6 @@ type sessionResponse struct {
 	Token     string      `json:"token"`
 	ExpiresAt string      `json:"expiresAt"`
 	User      domain.User `json:"user"`
-	JoinCode  string      `json:"joinCode,omitempty"`
 	// RecoveryCode отдаётся один раз — при регистрации и после восстановления.
 	// Больше его узнать неоткуда: в базе лежит только хеш.
 	RecoveryCode string `json:"recoveryCode,omitempty"`
@@ -108,49 +96,7 @@ func (h *Handler) registerFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.respondWithSessionAndRecovery(w, r, user, joinCode, recoveryCode)
-}
-
-func (h *Handler) joinFamily(w http.ResponseWriter, r *http.Request) {
-	var req joinFamilyRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	if !validCredentials(w, req.Login, req.Password, req.Name) {
-		return
-	}
-
-	joinCode := auth.NormalizeJoinCode(req.JoinCode)
-	if joinCode == "" {
-		writeError(w, http.StatusBadRequest, "joinCode is required")
-		return
-	}
-
-	passwordHash, err := auth.HashPassword(req.Password)
-	if err != nil {
-		h.writeDomainError(w, err)
-		return
-	}
-
-	// Только общий код семьи. Код дела сюда больше не подходит: по нему входят
-	// без регистрации, через enterByCode, и он работает один раз. Оставь мы его
-	// и здесь — этой дверью можно было бы войти по уже погашенному коду, минуя
-	// счётчик, ради которого его и гасят.
-	login := auth.NormalizeLogin(req.Login)
-	trimmedName := strings.TrimSpace(req.Name)
-
-	user, err := h.repo.JoinFamily(r.Context(), joinCode, login, trimmedName, passwordHash)
-	if err != nil {
-		h.writeDomainError(w, err)
-		return
-	}
-
-	// Токен не выдаём: пока главный не подтвердил, работать нечем. Приложение
-	// показывает экран ожидания и само входит, как только доступ откроют.
-	writeJSON(w, http.StatusAccepted, map[string]any{
-		"status": string(user.Status),
-		"user":   user,
-	})
+	h.respondWithSessionAndRecovery(w, r, user, recoveryCode)
 }
 
 // enterByCode впускает работника по коду дела. Регистрации нет: кто он, решил
@@ -245,12 +191,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.respondWithSession(w, r, user, "")
+	h.respondWithSession(w, r, user)
 }
 
 func (h *Handler) respondWithSession(w http.ResponseWriter, r *http.Request,
-	user domain.User, joinCode string) {
-	h.respondWithSessionAndRecovery(w, r, user, joinCode, "")
+	user domain.User) {
+	h.respondWithSessionAndRecovery(w, r, user, "")
 }
 
 // recoverAccess возвращает доступ по коду восстановления. Прежний код при этом
@@ -314,7 +260,7 @@ func (h *Handler) recoverAccess(w http.ResponseWriter, r *http.Request) {
 		h.writeDomainError(w, err)
 		return
 	}
-	h.respondWithSessionAndRecovery(w, r, user, "", freshCode)
+	h.respondWithSessionAndRecovery(w, r, user, freshCode)
 }
 
 // respondWithDeviceSession отвечает работнику, вошедшему по коду: токен и пара
@@ -336,25 +282,12 @@ func (h *Handler) respondWithDeviceSession(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// Общего кода семьи здесь больше нет. Позвать человека можно только кодом
+// дела, и работает он один раз, без регистрации: код семьи, который пускал ко
+// всему сразу, стал третьей дверью мимо этого счётчика — и был бы вечным
+// паролем ко всем делам разом.
 func (h *Handler) respondWithSessionAndRecovery(w http.ResponseWriter, r *http.Request,
-	user domain.User, joinCode, recoveryCode string) {
-	// Главному код приглашения нужен всегда, а не только в час регистрации:
-	// именно его он диктует родным. Приложение хранит то, что пришло в ответе,
-	// поэтому не пришли мы код при входе — оно затёрло бы сохранённый пустой
-	// строкой, и человек остался бы без кода навсегда, не имея способа его
-	// узнать.
-	//
-	// Клиенту код не отдаём: он ему не нужен, а раздавать доступ в семью
-	// решает не он.
-	if joinCode == "" && user.Role == domain.RoleOwner {
-		family, err := h.repo.Family(r.Context(), user.FamilyID)
-		if err != nil {
-			h.writeDomainError(w, err)
-			return
-		}
-		joinCode = family.JoinCode
-	}
-
+	user domain.User, recoveryCode string) {
 	token, expiresAt, err := auth.IssueToken(h.cfg.JWTSecret, user, h.cfg.TokenTTL)
 	if err != nil {
 		h.writeDomainError(w, err)
@@ -364,7 +297,6 @@ func (h *Handler) respondWithSessionAndRecovery(w http.ResponseWriter, r *http.R
 		Token:        token,
 		ExpiresAt:    expiresAt.UTC().Format("2006-01-02T15:04:05Z"),
 		User:         user,
-		JoinCode:     joinCode,
 		RecoveryCode: recoveryCode,
 	})
 }
@@ -396,31 +328,4 @@ func validCredentials(w http.ResponseWriter, login, password, name string) bool 
 		return true
 	}
 	return false
-}
-
-// linkFamily привязывает уже вошедшего человека к семье того, чей код он ввёл.
-// Код — это приглашение: кто его дал, тот и главный.
-func (h *Handler) linkFamily(w http.ResponseWriter, r *http.Request) {
-	identity, _ := auth.IdentityFrom(r.Context())
-
-	var req linkFamilyRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	joinCode := auth.NormalizeJoinCode(req.JoinCode)
-	if joinCode == "" {
-		writeError(w, http.StatusBadRequest, "joinCode is required")
-		return
-	}
-
-	user, err := h.repo.LinkToFamily(r.Context(), identity.UserID, joinCode)
-	if err != nil {
-		h.writeDomainError(w, err)
-		return
-	}
-
-	// Семья сменилась, а в токене записана прежняя — выдаём новый, иначе
-	// следующий запрос ушёл бы не в ту семью.
-	h.respondWithSession(w, r, user, "")
 }

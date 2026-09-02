@@ -37,12 +37,10 @@ func TestClientHasNoRecoveryCode(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
 
-	makeFamily(t, repo, "1")
-	if _, err := repo.JoinFamily(ctx, "CODE1", "client", "Клиент", "hash"); err != nil {
-		t.Fatalf("join: %v", err)
-	}
+	owner := makeFamily(t, repo, "1")
+	worker := makeWorker(t, repo, owner, "1", "Клиент")
 
-	userID, hash, err := repo.RecoveryHashFor(ctx, "client")
+	userID, hash, err := repo.RecoveryHashFor(ctx, worker.Login)
 	if err != nil {
 		t.Fatalf("recovery hash: %v", err)
 	}
@@ -119,13 +117,7 @@ func TestPasswordChangeBumpsTokenVersion(t *testing.T) {
 
 	// То же самое, когда пароль задаёт главный клиенту: у клиента могли увести
 	// устройство, и старый доступ обязан оборваться так же.
-	client, err := repo.JoinFamily(ctx, "CODE1", "client", "Далер", "hash")
-	if err != nil {
-		t.Fatalf("join: %v", err)
-	}
-	if _, err := repo.ApproveMember(ctx, boss.FamilyID, client.ID); err != nil {
-		t.Fatalf("approve: %v", err)
-	}
+	client := makeWorker(t, repo, boss, "1", "Далер")
 	clientBefore, err := repo.UserByID(ctx, client.ID)
 	if err != nil {
 		t.Fatalf("user by id: %v", err)

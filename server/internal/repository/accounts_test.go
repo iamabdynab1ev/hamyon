@@ -247,36 +247,6 @@ func TestReplacedAccountCodeStopsTheOldOne(t *testing.T) {
 	}
 }
 
-// Через Google по коду дела больше не входят: этот код одноразовый, а вход
-// через Google — это регистрация, которая счётчик не трогает. Оставь мы её,
-// погашенный код продолжал бы работать через соседнюю дверь.
-func TestGoogleCannotComeByAccountCode(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-
-	boss := makeFamily(t, repo, "1")
-	if _, err := repo.CreateAccount(ctx, boss.FamilyID, "wallet-shop", "Магазин",
-		"Далер", "SHOPCODE"); err != nil {
-		t.Fatalf("создать счёт: %v", err)
-	}
-
-	_, err := repo.JoinFamilyWithGoogle(ctx, "SHOPCODE", "seller@example.com",
-		"Далер", "google-sub-1", "seller@example.com")
-	if !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("через Google вошли по коду дела: %v", err)
-	}
-
-	// Общий код семьи через Google по-прежнему пускает ко всему.
-	helper, err := repo.JoinFamilyWithGoogle(ctx, "CODE1", "helper@example.com",
-		"Помощник", "google-sub-2", "helper@example.com")
-	if err != nil {
-		t.Fatalf("прийти по общему коду через Google: %v", err)
-	}
-	if helper.AccountID != "" {
-		t.Fatalf("позванный общим кодом оказался закреплён за %q", helper.AccountID)
-	}
-}
-
 // Работника переводят с дела на дело. Привязка ставилась только при входе, и
 // поменять её было нечем: дал не тот код, закрыл бизнес, решил поменять людей
 // местами — и упёрся.

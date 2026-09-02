@@ -165,7 +165,6 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "familyServerLogin": "",
     "familyServerName": "",
     "familyServerRole": "",
-    "familyServerJoinCode": "",
     // Счёт бизнеса, за которым закреплён работник: он пришёл по коду этого
     // счёта и работает только в нём. Пусто у руководителя.
     "familyServerAccountId": "",

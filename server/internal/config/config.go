@@ -41,6 +41,15 @@ type Config struct {
 	// остаётся строгим, у разработчика поднимается.
 	RegisterLimitPerHour int
 
+	// SignInLimitPer5Min — сколько попыток входа можно сделать с одного адреса
+	// за пять минут. Сюда же считается вход работника по коду дела.
+	//
+	// По той же причине вынесен в настройку, что и потолок регистраций: набор
+	// проверок за прогон входит десятки раз, и на своей машине упирался бы в
+	// защиту вместо ошибки. На рабочем сервере остаётся строгим — этим потолком
+	// и держится перебор паролей и чужих кодов.
+	SignInLimitPer5Min int
+
 	// GoogleClientIDs — идентификаторы нашего приложения у Google, по одному на
 	// платформу. Ими проверяется, что токен выписан именно нам. Пока список
 	// пуст, вход через Google выключен, и приложение показывает только пароль.
@@ -71,6 +80,7 @@ func Load() (Config, error) {
 		// сидят сотни людей, и жёсткий потолок закрыл бы регистрацию всей сети
 		// из-за одного.
 		RegisterLimitPerHour: 20,
+		SignInLimitPer5Min:   20,
 	}
 
 	if strings.TrimSpace(cfg.DatabaseURL) == "" {
@@ -102,6 +112,14 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("config: invalid REGISTER_LIMIT_PER_HOUR %q", raw)
 		}
 		cfg.RegisterLimitPerHour = limit
+	}
+
+	if raw := os.Getenv("SIGN_IN_LIMIT_PER_5MIN"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit <= 0 {
+			return Config{}, fmt.Errorf("config: invalid SIGN_IN_LIMIT_PER_5MIN %q", raw)
+		}
+		cfg.SignInLimitPer5Min = limit
 	}
 
 	if raw := os.Getenv("TOKEN_TTL_HOURS"); raw != "" {

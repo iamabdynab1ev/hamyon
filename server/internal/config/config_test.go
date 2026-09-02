@@ -23,6 +23,8 @@ var configEnv = []string{
 	"GOOGLE_CLIENT_IDS",
 	"MAX_FAMILY_STORAGE_MB",
 	"TOKEN_TTL_HOURS",
+	"REGISTER_LIMIT_PER_HOUR",
+	"SIGN_IN_LIMIT_PER_5MIN",
 }
 
 func setEnv(t *testing.T, values map[string]string) {

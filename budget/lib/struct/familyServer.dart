@@ -37,6 +37,8 @@ class FamilySession {
     this.joinCode = "",
     this.recoveryCode = "",
     this.accountId = "",
+    this.deviceLogin = "",
+    this.devicePassword = "",
   });
 
   final String token;
@@ -56,6 +58,12 @@ class FamilySession {
   // кодом семьи, — эти видят все дела.
   final String accountId;
 
+  // Пара, которой устройство работника входит заново, когда истёк срок токена.
+  // Приезжает один раз — при входе по коду дела. Человек её не видит и не
+  // вводит: он вообще не знает, что у него есть пароль.
+  final String deviceLogin;
+  final String devicePassword;
+
   factory FamilySession.fromResponse(Map<String, dynamic> body) {
     final Map<String, dynamic> user = body["user"] ?? {};
     return FamilySession(
@@ -68,6 +76,8 @@ class FamilySession {
       joinCode: body["joinCode"]?.toString() ?? "",
       recoveryCode: body["recoveryCode"]?.toString() ?? "",
       accountId: user["accountId"]?.toString() ?? "",
+      deviceLogin: body["deviceLogin"]?.toString() ?? "",
+      devicePassword: body["devicePassword"]?.toString() ?? "",
     );
   }
 }
@@ -120,7 +130,9 @@ class FamilyAccount {
   FamilyAccount({
     required this.id,
     required this.name,
+    this.memberName = "",
     this.joinCode = "",
+    this.codeUsed = false,
   });
 
   // id совпадает с walletPk счёта в базе приложения: обе стороны говорят об
@@ -128,14 +140,24 @@ class FamilyAccount {
   final String id;
   final String name;
 
+  // Имя работника, которое руководитель вписал, открывая дело. Человек по коду
+  // о себе ничего не сообщает — под этим именем он и появится.
+  final String memberName;
+
   // Пусто у работника: код от дела показывается только руководителю, звать в
   // чужое дело не работнику.
   final String joinCode;
 
+  // Кодом уже вошли, и второй раз он не сработает. Руководителю это надо
+  // показать: иначе он диктует работнику код, которым не войти.
+  final bool codeUsed;
+
   factory FamilyAccount.fromJson(Map<String, dynamic> json) => FamilyAccount(
         id: json["id"]?.toString() ?? "",
         name: json["name"]?.toString() ?? "",
+        memberName: json["memberName"]?.toString() ?? "",
         joinCode: json["joinCode"]?.toString() ?? "",
+        codeUsed: (json["codeUsedAt"]?.toString() ?? "").isNotEmpty,
       );
 }
 
@@ -332,6 +354,25 @@ class FamilyServer {
         withAuth: false);
   }
 
+  // Вход работника по коду дела — без регистрации.
+  //
+  // Руководитель, открывая дело, уже написал, кто в нём работает. Человеку
+  // остаётся ввести код: ни логина, ни пароля, ни имени он не придумывает, и
+  // согласия ждать не надо — его позвали поимённо.
+  //
+  // Код одноразовый. Сменил работник телефон — руководитель выдаёт новый.
+  static Future<FamilySession> enterByCode({
+    required String serverUrl,
+    required String joinCode,
+  }) async {
+    final FamilySession session =
+        await _authenticate(serverUrl, "auth/enter-by-code", {
+      "joinCode": joinCode,
+    });
+    await _storeDeviceSecret(session.deviceLogin, session.devicePassword);
+    return session;
+  }
+
   // Что умеет этот сервер. Кнопка входа через Google показывается, только если
   // он для неё настроен: иначе она вела бы в отказ.
   static Future<bool> supportsGoogleSignIn(String serverUrl) async {
@@ -465,6 +506,7 @@ class FamilyServer {
     // Чужие дела и чужие отметки в памяти следующему вошедшему не нужны.
     forgetAccounts();
     forgetFamilySignals();
+    await _forgetDeviceSecret();
     await sharedPreferences.remove("dateOfLastSyncedWithClient");
     appStateSettings["lastSynced"] = null;
     await _storeSession(null, "");
@@ -600,9 +642,9 @@ class FamilyServer {
   // возвращает прежний код — это нужно, когда связь оборвалась на полпути и
   // приложение повторяет запрос.
   static Future<FamilyAccount> createAccount(
-      String walletPk, String name) async {
+      String walletPk, String name, String memberName) async {
     final dynamic body = await _request("POST", "accounts",
-        body: {"id": walletPk, "name": name});
+        body: {"id": walletPk, "name": name, "memberName": memberName});
     return FamilyAccount.fromJson(body as Map<String, dynamic>);
   }
 
@@ -678,6 +720,7 @@ class FamilyServer {
     String? overrideBaseUrl,
     bool withAuth = true,
     bool expectJson = true,
+    bool afterReenter = false,
   }) async {
     final String base = overrideBaseUrl ?? baseUrl;
     if (base.isEmpty) {
@@ -713,11 +756,24 @@ class FamilyServer {
           _errorMessage(response),
           statusCode: response.statusCode);
 
-      // Токен живёт месяц, а участника могли и исключить. Дальше каждый запрос
-      // всё равно получал бы отказ, поэтому вход сбрасываем сразу: приложение
-      // возвращается к своей базе и просит войти заново, вместо того чтобы
-      // молча не синхронизироваться неделями.
       if (withAuth && failure.isUnauthorized) {
+        // У работника, вошедшего по коду, пароля нет — спрашивать его нечего.
+        // Пробуем войти заново сохранённой парой и повторяем запрос один раз:
+        // истёкший срок для него не событие, а просто время.
+        if (!afterReenter && await _reenterWithDeviceSecret()) {
+          return _send(method, path,
+              body: body,
+              rawBody: rawBody,
+              overrideBaseUrl: overrideBaseUrl,
+              withAuth: withAuth,
+              expectJson: expectJson,
+              afterReenter: true);
+        }
+
+        // Пары нет или она больше не работает — участника исключили или сменили
+        // ему доступ. Дальше каждый запрос всё равно получал бы отказ, поэтому
+        // вход сбрасываем сразу: приложение возвращается к своей базе и просит
+        // войти заново, вместо того чтобы молча не синхронизироваться неделями.
         await signOut();
         onSessionExpired?.call();
       }
@@ -740,6 +796,49 @@ class FamilyServer {
       if (message.isNotEmpty) return translateServerError(message);
     } catch (_) {}
     return "server-error".tr() + " (${response.statusCode})";
+  }
+
+  // Пара, которой устройство работника входит заново. Живёт отдельно от сессии:
+  // перевход перезаписывает сессию целиком, и лежи пара внутри — она стёрлась
+  // бы тем самым перевходом, ради которого её и хранят.
+  static Future<void> _storeDeviceSecret(String login, String password) async {
+    if (login.isEmpty || password.isEmpty) return;
+    appStateSettings["familyServerDeviceLogin"] = login;
+    await updateSettings("familyServerDevicePassword", password,
+        updateGlobalState: false);
+  }
+
+  static Future<void> _forgetDeviceSecret() async {
+    appStateSettings["familyServerDeviceLogin"] = "";
+    await updateSettings("familyServerDevicePassword", "",
+        updateGlobalState: false);
+  }
+
+  // Срок токена вышел — входим заново молча.
+  //
+  // Работник, пришедший по коду, никакого пароля не знает: спрашивать у него
+  // нечего. Без этого он на тридцать первый день оказался бы заперт и пошёл бы
+  // к руководителю за новым кодом — за тем, что приложение умеет само.
+  static Future<bool> _reenterWithDeviceSecret() async {
+    final String login =
+        (appStateSettings["familyServerDeviceLogin"] ?? "").toString();
+    final String password =
+        (appStateSettings["familyServerDevicePassword"] ?? "").toString();
+    if (login.isEmpty || password.isEmpty) return false;
+
+    try {
+      await _authenticate(baseUrl, "auth/login", {
+        "login": login,
+        "password": password,
+      });
+      // Перевход перезаписал сессию, а пара нужна и в следующий раз.
+      await _storeDeviceSecret(login, password);
+      return true;
+    } catch (_) {
+      // Работника исключили или сменили ему доступ — тогда обычный путь: выход
+      // и просьба войти заново.
+      return false;
+    }
   }
 
   static Future<void> _storeSession(

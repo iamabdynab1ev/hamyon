@@ -31,7 +31,10 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 // Два пути: войти, если запись уже есть, или завести её. При регистрации можно
 // вписать код приглашения — тогда человек попадает не к себе, а к тому, кто
 // код дал, и ждёт его согласия.
-enum FamilyServerFormMode { signIn, register }
+// byCode — вход работника по коду дела: ни логина, ни пароля, ни имени он не
+// вводит, всё это за него сделал руководитель, когда открывал дело. Стоит
+// первым: работников больше, чем руководителей, и приходят они чаще.
+enum FamilyServerFormMode { byCode, signIn, register }
 
 class FamilyServerPage extends StatefulWidget {
   const FamilyServerPage({super.key});
@@ -119,6 +122,21 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
   Future<void> submit() async {
     setState(() => isBusy = true);
     try {
+      if (mode == FamilyServerFormMode.byCode) {
+        // Записи с этого устройства уедут к руководителю при первой же
+        // синхронизации. Спрашиваем заранее: человек мог вести здесь личные
+        // траты и не ждать, что их увидит кто-то ещё.
+        final bool? keepRecords = await askWhatToDoWithRecords();
+        if (keepRecords == null) return;
+
+        await FamilyServer.enterByCode(
+            serverUrl: serverUrl, joinCode: joinCode);
+        if (keepRecords == false) await database.deleteEverything();
+        // Ждать согласия не надо: руководитель сам завёл этого человека.
+        widget.onSignedIn();
+        return;
+      }
+
       if (mode == FamilyServerFormMode.signIn) {
         await FamilyServer.login(
             serverUrl: serverUrl, login: login, password: password);
@@ -321,6 +339,7 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
     if (waitingForApproval) return buildWaiting(context);
 
     final bool isRegistering = mode == FamilyServerFormMode.register;
+    final bool isByCode = mode == FamilyServerFormMode.byCode;
 
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 13),
@@ -338,6 +357,10 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
           const SizedBox(height: 15),
           SegmentedButton<FamilyServerFormMode>(
             segments: [
+              ButtonSegment(
+                value: FamilyServerFormMode.byCode,
+                label: Text("by-code".tr()),
+              ),
               ButtonSegment(
                 value: FamilyServerFormMode.signIn,
                 label: Text("login".tr()),
@@ -365,6 +388,22 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
             ),
             const SizedBox(height: 10),
           ],
+          // Вход по коду: одно поле и всё. Ни логина, ни пароля, ни имени —
+          // их за работника вписал руководитель, когда открывал дело.
+          if (isByCode) ...[
+            TextInput(
+              labelText: "invite-code".tr(),
+              onChanged: (value) => joinCode = value,
+              icon: Icons.key_outlined,
+            ),
+            const SizedBox(height: 5),
+            TextFont(
+              text: "by-code-explanation".tr(),
+              fontSize: 13,
+              maxLines: 5,
+              textColor: getColor(context, "textLight"),
+            ),
+          ],
           if (isRegistering) ...[
             TextInput(
               labelText: "full-name".tr(),
@@ -386,26 +425,30 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
             ),
             const SizedBox(height: 10),
           ],
-          TextInput(
-            labelText: "login-placeholder".tr(),
-            onChanged: (value) => login = value,
-            icon: Icons.alternate_email_rounded,
-          ),
-          const SizedBox(height: 10),
-          TextInput(
-            labelText: "password".tr(),
-            onChanged: (value) => password = value,
-            obscureText: true,
-            icon: Icons.lock_outline_rounded,
-          ),
+          if (isByCode == false) ...[
+            TextInput(
+              labelText: "login-placeholder".tr(),
+              onChanged: (value) => login = value,
+              icon: Icons.alternate_email_rounded,
+            ),
+            const SizedBox(height: 10),
+            TextInput(
+              labelText: "password".tr(),
+              onChanged: (value) => password = value,
+              obscureText: true,
+              icon: Icons.lock_outline_rounded,
+            ),
+          ],
           const SizedBox(height: 20),
           Button(
             label: isBusy
                 ? "loading".tr()
-                : (isRegistering ? "register".tr() : "login".tr()),
+                : isByCode
+                    ? "enter".tr()
+                    : (isRegistering ? "register".tr() : "login".tr()),
             onTap: isBusy ? () {} : submit,
           ),
-          if (isRegistering == false)
+          if (mode == FamilyServerFormMode.signIn)
             Center(
               child: TextButton(
                 onPressed: isBusy ? null : recover,
@@ -416,7 +459,9 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
                 ),
               ),
             ),
-          if (googleAvailable) ...[
+          // Вошедшему по коду Google не предлагаем: он уже назван поимённо,
+          // и заводить себе вторую запись через Google ему незачем.
+          if (googleAvailable && isByCode == false) ...[
             const SizedBox(height: 20),
             Center(
               child: TextFont(

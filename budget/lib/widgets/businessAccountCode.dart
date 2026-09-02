@@ -32,7 +32,7 @@ class BusinessAccountCode extends StatefulWidget {
 }
 
 class _BusinessAccountCodeState extends State<BusinessAccountCode> {
-  String joinCode = "";
+  FamilyAccount? account;
   bool isBusy = false;
 
   bool get isShown =>
@@ -49,17 +49,15 @@ class _BusinessAccountCodeState extends State<BusinessAccountCode> {
   Future<void> loadCode() async {
     try {
       final List<FamilyAccount> accounts = await accountsCached();
-      String found = "";
-      for (final FamilyAccount account in accounts) {
-        if (account.id == widget.wallet.walletPk) found = account.joinCode;
+      FamilyAccount? found;
+      for (final FamilyAccount known in accounts) {
+        if (known.id == widget.wallet.walletPk) found = known;
       }
 
-      // Счёт мог не завестись на сервере при создании — например, связи тогда
-      // не было. Заводим сейчас: повторный вызов второе дело не создаёт и
-      // возвращает прежний код.
-      if (found.isEmpty) found = await registerAccountOnServer(widget.wallet);
-
-      if (mounted) setState(() => joinCode = found);
+      // Счёта на сервере может и не быть: дело заводится, только когда
+      // руководитель назвал работника. Свой счёт руководителя — просто счёт,
+      // звать в него некого, и кода у него нет.
+      if (mounted) setState(() => account = found);
     } catch (error) {
       // Без связи кода просто не будет — строка не покажется. Ошибку сюда не
       // выносим: человек пришёл править счёт, а не разбираться с сервером.
@@ -70,11 +68,11 @@ class _BusinessAccountCodeState extends State<BusinessAccountCode> {
   Future<void> issueNewCode() async {
     setState(() => isBusy = true);
     try {
-      final FamilyAccount account =
+      final FamilyAccount fresh =
           await FamilyServer.replaceAccountCode(widget.wallet.walletPk);
       // Код только что изменился — запомненный список устарел.
       forgetAccounts();
-      if (mounted) setState(() => joinCode = account.joinCode);
+      if (mounted) setState(() => account = fresh);
     } catch (error) {
       openSnackbar(SnackbarMessage(
         title: "sign-in-error".tr(),
@@ -88,24 +86,44 @@ class _BusinessAccountCodeState extends State<BusinessAccountCode> {
 
   @override
   Widget build(BuildContext context) {
-    if (!isShown || joinCode.isEmpty) return const SizedBox.shrink();
+    final FamilyAccount? known = account;
+    if (!isShown || known == null) return const SizedBox.shrink();
+
+    // Код одноразовый. Показывать погашенный нельзя: руководитель продиктовал
+    // бы работнику код, по которому уже не войти, и оба решили бы, что сломано
+    // приложение.
+    final bool spent = known.codeUsed;
 
     return Column(
       children: [
         SettingsContainer(
-          title: "business-account-code".tr(),
-          description:
-              joinCode + "\n" + "business-account-code-description".tr(),
+          title: "account-member".tr(),
+          description: known.memberName,
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.person_outlined
+              : Icons.person_rounded,
+        ),
+        SettingsContainer(
+          title: spent
+              ? "business-account-code-used".tr()
+              : "business-account-code".tr(),
+          description: spent
+              ? "business-account-code-used-description".tr()
+              : known.joinCode +
+                  "\n" +
+                  "business-account-code-description".tr(),
           icon: appStateSettings["outlinedIcons"]
               ? Icons.key_outlined
               : Icons.key_rounded,
-          onTap: () {
-            Clipboard.setData(ClipboardData(text: joinCode));
-            openSnackbar(SnackbarMessage(
-              title: "copied-to-clipboard".tr(),
-              icon: Icons.copy_rounded,
-            ));
-          },
+          onTap: spent
+              ? () {}
+              : () {
+                  Clipboard.setData(ClipboardData(text: known.joinCode));
+                  openSnackbar(SnackbarMessage(
+                    title: "copied-to-clipboard".tr(),
+                    icon: Icons.copy_rounded,
+                  ));
+                },
         ),
         SettingsContainer(
           title: "new-business-account-code".tr(),

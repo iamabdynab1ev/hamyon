@@ -1,7 +1,6 @@
 package http
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
@@ -34,6 +33,10 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+type enterByCodeRequest struct {
+	JoinCode string `json:"joinCode"`
+}
+
 type sessionResponse struct {
 	Token     string      `json:"token"`
 	ExpiresAt string      `json:"expiresAt"`
@@ -42,6 +45,12 @@ type sessionResponse struct {
 	// RecoveryCode отдаётся один раз — при регистрации и после восстановления.
 	// Больше его узнать неоткуда: в базе лежит только хеш.
 	RecoveryCode string `json:"recoveryCode,omitempty"`
+
+	// DeviceLogin и DevicePassword — пара, которой устройство работника входит
+	// заново, когда истёк токен. Отдаётся один раз, при входе по коду: человек
+	// её не видит и не вводит, хранит приложение.
+	DeviceLogin    string `json:"deviceLogin,omitempty"`
+	DevicePassword string `json:"devicePassword,omitempty"`
 }
 
 type recoverRequest struct {
@@ -123,17 +132,14 @@ func (h *Handler) joinFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Код может быть двух видов, и человек не обязан знать, какой ему дали.
-	// Сначала ищем среди счетов: код счёта закрепляет работника за одним делом,
-	// и это самый частый случай. Не нашли — пробуем общий код семьи, который
-	// пускает ко всему.
+	// Только общий код семьи. Код дела сюда больше не подходит: по нему входят
+	// без регистрации, через enterByCode, и он работает один раз. Оставь мы его
+	// и здесь — этой дверью можно было бы войти по уже погашенному коду, минуя
+	// счётчик, ради которого его и гасят.
 	login := auth.NormalizeLogin(req.Login)
 	trimmedName := strings.TrimSpace(req.Name)
 
-	user, err := h.repo.JoinAccount(r.Context(), joinCode, login, trimmedName, passwordHash)
-	if errors.Is(err, domain.ErrNotFound) {
-		user, err = h.repo.JoinFamily(r.Context(), joinCode, login, trimmedName, passwordHash)
-	}
+	user, err := h.repo.JoinFamily(r.Context(), joinCode, login, trimmedName, passwordHash)
 	if err != nil {
 		h.writeDomainError(w, err)
 		return
@@ -145,6 +151,57 @@ func (h *Handler) joinFamily(w http.ResponseWriter, r *http.Request) {
 		"status": string(user.Status),
 		"user":   user,
 	})
+}
+
+// enterByCode впускает работника по коду дела. Регистрации нет: кто он, решил
+// руководитель, когда открывал дело.
+//
+// Взамен придуманных человеком логина и пароля сервер заводит ему случайную
+// пару и отдаёт её приложению. Она нужна не человеку, а устройству: токен живёт
+// месяц, а работать дольше, и без пары работник на тридцать первый день оказался
+// бы заперт, не зная от себя никакого пароля.
+func (h *Handler) enterByCode(w http.ResponseWriter, r *http.Request) {
+	var req enterByCodeRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	joinCode := auth.NormalizeJoinCode(req.JoinCode)
+	if joinCode == "" {
+		writeError(w, http.StatusBadRequest, "joinCode is required")
+		return
+	}
+
+	rawLogin, err := auth.GenerateDeviceSecret()
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	// Через ту же воронку, что и введённый человеком: вход приводит логин к
+	// строчным, и запиши мы его как есть — заглавными, — работник перестал бы
+	// входить ровно тогда, когда истёк первый токен. То есть через месяц, у
+	// человека, который никакого пароля не знает.
+	login := auth.NormalizeLogin(rawLogin)
+	password, err := auth.GenerateDeviceSecret()
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	passwordHash, err := auth.HashPassword(password)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	user, err := h.repo.EnterByAccountCode(r.Context(), joinCode, login, passwordHash)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	// Согласия руководителя не ждём: он сам завёл этого человека. Значит и
+	// токен выдаём сразу — человек вошёл и может работать.
+	h.respondWithDeviceSession(w, r, user, login, password)
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -258,6 +315,25 @@ func (h *Handler) recoverAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.respondWithSessionAndRecovery(w, r, user, "", freshCode)
+}
+
+// respondWithDeviceSession отвечает работнику, вошедшему по коду: токен и пара
+// для повторного входа. Код приглашения ему не отдаём — раздавать доступ решает
+// не он, а кода восстановления у него нет: забыть ему нечего.
+func (h *Handler) respondWithDeviceSession(w http.ResponseWriter, r *http.Request,
+	user domain.User, deviceLogin, devicePassword string) {
+	token, expiresAt, err := auth.IssueToken(h.cfg.JWTSecret, user, h.cfg.TokenTTL)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sessionResponse{
+		Token:          token,
+		ExpiresAt:      expiresAt.UTC().Format("2006-01-02T15:04:05Z"),
+		User:           user,
+		DeviceLogin:    deviceLogin,
+		DevicePassword: devicePassword,
+	})
 }
 
 func (h *Handler) respondWithSessionAndRecovery(w http.ResponseWriter, r *http.Request,

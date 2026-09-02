@@ -169,6 +169,11 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     // Счёт бизнеса, за которым закреплён работник: он пришёл по коду этого
     // счёта и работает только в нём. Пусто у руководителя.
     "familyServerAccountId": "",
+    // Пара, которой устройство работника входит заново, когда истёк срок
+    // токена. Работник вошёл по коду и никакого пароля не знает — без неё он
+    // через месяц оказался бы заперт.
+    "familyServerDeviceLogin": "",
+    "familyServerDevicePassword": "",
     "usersNicknames": {},
     "requireAuth": false,
     "cachedCurrencyExchange": {},

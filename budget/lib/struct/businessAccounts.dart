@@ -120,14 +120,22 @@ void forgetAccounts() {
 // поэтому звать её можно смело: и сразу после создания счёта, и потом, когда
 // связь наконец появилась.
 //
+// memberName — имя и фамилия того, кто будет вести это дело. Без имени дела на
+// сервере не заводим: код существует, только когда есть человек, которому его
+// диктуют. Свой счёт руководителя — тоже счёт, и звать в него некого.
+//
 // Ошибку не глотаем молча, но и счёт из-за неё не теряем: он уже заведён в
 // приложении, а код возьмётся при следующем заходе.
-Future<String> registerAccountOnServer(TransactionWallet wallet) async {
+Future<String> registerAccountOnServer(
+    TransactionWallet wallet, String memberName) async {
   if (!FamilyServer.isSignedIn || !FamilyServer.isOwner) return "";
   if (!isMainAccount(wallet)) return "";
 
+  final String worker = memberName.trim();
+  if (worker.isEmpty) return "";
+
   final FamilyAccount account =
-      await FamilyServer.createAccount(wallet.walletPk, wallet.name);
+      await FamilyServer.createAccount(wallet.walletPk, wallet.name, worker);
   forgetAccounts();
   return account.joinCode;
 }

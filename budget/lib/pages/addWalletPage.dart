@@ -70,6 +70,23 @@ class _AddWalletPageState extends State<AddWalletPage> {
   int selectedDecimals = 2;
   FocusNode _titleFocusNode = FocusNode();
 
+  // Имя и фамилия того, кто будет вести это дело. Спрашиваем один раз, при
+  // создании: работник по коду о себе ничего не сообщает, и под этим именем он
+  // появится у руководителя в списке и подпишет свои записи.
+  //
+  // Оставленное пустым означает, что счёт только для себя: кода приглашения у
+  // него не будет, потому что звать в него некого.
+  String selectedMemberName = "";
+
+  // Новое дело заводится, только когда руководитель создаёт главный счёт.
+  // Подсчёт внутри дела и правка существующего сюда не попадают: у подсчетов
+  // своего работника нет, а у заведённого дела он уже есть.
+  bool get isOpeningBusiness =>
+      widget.wallet == null &&
+      FamilyServer.isSignedIn &&
+      FamilyServer.isOwner &&
+      mainWalletPkForNewWallet() == null;
+
   void setSelectedTitle(String title) {
     setState(() {
       selectedTitle = title;
@@ -143,7 +160,7 @@ class _AddWalletPageState extends State<AddWalletPage> {
       if (!isMainAccount(saved)) return "";
 
       if (widget.wallet == null) {
-        return await registerAccountOnServer(saved);
+        return await registerAccountOnServer(saved, selectedMemberName);
       }
       await syncAccountNameToServer(saved);
       return "";
@@ -557,6 +574,38 @@ class _AddWalletPageState extends State<AddWalletPage> {
           SliverToBoxAdapter(
             child: SizedBox(height: 14),
           ),
+          // Кто будет вести это дело. Спрашиваем здесь, а не у работника:
+          // работник входит по коду и о себе ничего не сообщает, поэтому имя
+          // должно быть известно заранее — иначе в списке у руководителя
+          // окажется безымянная запись, и с тремя делами он не разберёт, кто
+          // где.
+          if (isOpeningBusiness)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding:
+                    const EdgeInsetsDirectional.symmetric(horizontal: 20),
+                child: TextInput(
+                  labelText: "account-member-name".tr(),
+                  bubbly: false,
+                  initialValue: selectedMemberName,
+                  onChanged: (text) => selectedMemberName = text,
+                  padding: EdgeInsetsDirectional.only(start: 7, end: 7),
+                ),
+              ),
+            ),
+          if (isOpeningBusiness)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 27, vertical: 7),
+                child: TextFont(
+                  text: "account-member-name-description".tr(),
+                  fontSize: 13,
+                  maxLines: 4,
+                  textColor: getColor(context, "textLight"),
+                ),
+              ),
+            ),
           // Код приглашения на это дело. Показывается только руководителю и
           // только у главного счёта: у подсчетов своего кода нет.
           // Подсчёт внутри дела ничем не отличался от главного счёта: ни

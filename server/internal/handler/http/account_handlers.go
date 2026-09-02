@@ -16,6 +16,10 @@ type createAccountRequest struct {
 	// здесь: иначе стороны говорили бы об одном счёте разными именами.
 	ID   string `json:"id"`
 	Name string `json:"name"`
+
+	// MemberName — имя и фамилия работника. Руководитель пишет их, открывая
+	// дело: человек по коду о себе ничего не сообщает, он только входит.
+	MemberName string `json:"memberName"`
 }
 
 type renameAccountRequest struct {
@@ -49,6 +53,10 @@ func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	memberName, ok := validMemberName(w, req.MemberName)
+	if !ok {
+		return
+	}
 
 	joinCode, err := auth.GenerateJoinCode()
 	if err != nil {
@@ -56,7 +64,8 @@ func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	account, err := h.repo.CreateAccount(r.Context(), identity.FamilyID, id, name, joinCode)
+	account, err := h.repo.CreateAccount(r.Context(), identity.FamilyID, id, name,
+		memberName, joinCode)
 	// Приложение повторяет запрос, когда связь оборвалась на полпути. Счёт уже
 	// заведён — отдаём его как есть вместе с прежним кодом: выдать второй код
 	// на то же дело значило бы, что часть работников придёт по коду, который
@@ -201,6 +210,22 @@ func validAccountName(w http.ResponseWriter, raw string) (string, bool) {
 		writeError(w, http.StatusBadRequest, "name is required")
 	case len(name) > maxNameLength:
 		writeError(w, http.StatusBadRequest, "name is too long")
+	default:
+		return name, true
+	}
+	return "", false
+}
+
+// validMemberName проверяет имя работника. Пустым его оставлять нельзя: под
+// этим именем человек появится у руководителя в списке и подпишет свои записи,
+// а сам он вписать его уже не сможет — он только вводит код.
+func validMemberName(w http.ResponseWriter, raw string) (string, bool) {
+	name := strings.TrimSpace(raw)
+	switch {
+	case name == "":
+		writeError(w, http.StatusBadRequest, "memberName is required")
+	case len(name) > maxNameLength:
+		writeError(w, http.StatusBadRequest, "memberName is too long")
 	default:
 		return name, true
 	}

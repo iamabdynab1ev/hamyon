@@ -40,6 +40,8 @@ const Map<String, String> _serverErrorKeys = {
   "kind must be sync or backup": "srv-bad-kind",
   "login already taken": "srv-login-taken",
   "login and recoveryCode are required": "srv-login-and-recovery-required",
+  "memberName is required": "srv-member-name-required",
+  "memberName is too long": "srv-member-name-too-long",
   "login is required": "srv-login-required",
   "login is too long": "srv-login-too-long",
   "malformed request body": "srv-bad-request",

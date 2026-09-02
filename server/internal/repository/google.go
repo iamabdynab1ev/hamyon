@@ -92,15 +92,13 @@ func (r *Repository) CreateFamilyWithGoogleOwner(ctx context.Context, familyName
 // Раньше здесь искали только среди семей, и работник, которому дали код дела,
 // получал «семья не найдена» при верном коде.
 func (r *Repository) JoinFamilyWithGoogle(ctx context.Context, joinCode, login, name, googleSub, email string) (domain.User, error) {
-	var familyID, accountID string
+	// Только общий код семьи. Код дела сюда не подходит: по нему входят без
+	// регистрации и ровно один раз — иначе через Google можно было бы войти по
+	// уже погашенному коду, минуя счётчик, ради которого его и гасят.
+	var familyID string
 	err := r.pool.QueryRow(ctx,
-		`SELECT family_id, id FROM accounts WHERE join_code = $1`, joinCode,
-	).Scan(&familyID, &accountID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		err = r.pool.QueryRow(ctx,
-			`SELECT id, '' FROM families WHERE join_code = $1`, joinCode,
-		).Scan(&familyID, &accountID)
-	}
+		`SELECT id FROM families WHERE join_code = $1`, joinCode,
+	).Scan(&familyID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, domain.ErrNotFound
 	}
@@ -108,8 +106,8 @@ func (r *Repository) JoinFamilyWithGoogle(ctx context.Context, joinCode, login, 
 		return domain.User{}, fmt.Errorf("repository google join lookup: %w", err)
 	}
 
-	return insertGoogleUserInAccount(ctx, r.pool, familyID, login, name, googleSub, email,
-		domain.RoleMember, domain.StatusPending, accountID)
+	return insertGoogleUser(ctx, r.pool, familyID, login, name, googleSub, email,
+		domain.RoleMember, domain.StatusPending)
 }
 
 func insertGoogleUser(ctx context.Context, q querier, familyID, login, name, googleSub, email string, role domain.Role, status domain.Status) (domain.User, error) {

@@ -31,6 +31,9 @@ void main() {
       "familyServerName": "",
       "familyServerRole": "",
       "familyServerJoinCode": "",
+      "familyServerAccountId": "",
+      "familyServerDeviceLogin": "",
+      "familyServerDevicePassword": "",
     };
   });
 
@@ -283,5 +286,68 @@ void main() {
 
     appStateSettings["familyServerToken"] = tokenAfter;
     await FamilyServer.signOut();
+  }, skip: serverUrl.isEmpty ? "SERVER_URL не задан" : false);
+
+  // Работник входит по коду дела — без регистрации.
+  //
+  // Проверяем весь путь целиком, потому что ломается он не там, где пишется:
+  // сервер приводит логин к строчным, и пара для перевхода, записанная как
+  // есть, перестала бы работать ровно через месяц — когда истечёт первый
+  // токен, у человека, который никакого пароля не знает.
+  test("вход по коду дела: без регистрации, один раз, с перевходом", () async {
+    final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
+
+    await FamilyServer.registerFamily(
+      serverUrl: serverUrl,
+      familyName: "Дело $stamp",
+      login: "boss-$stamp@example.com",
+      name: "Руководитель",
+      password: "parol12345",
+    );
+
+    // Руководитель открывает дело и сразу называет того, кто будет его вести.
+    final FamilyAccount account = await FamilyServer.createAccount(
+        "wallet-$stamp", "Кафе", "Далер Рахимов");
+    expect(account.joinCode.isNotEmpty, true);
+    expect(account.memberName, "Далер Рахимов");
+    expect(account.codeUsed, false);
+    final String code = account.joinCode;
+
+    await FamilyServer.signOut();
+
+    // Работник вводит только код: ни логина, ни пароля, ни имени.
+    final FamilySession worker = await FamilyServer.enterByCode(
+        serverUrl: serverUrl, joinCode: code);
+    expect(worker.name, "Далер Рахимов",
+        reason: "имя должно прийти из дела, работник его не вводил");
+    expect(worker.accountId, "wallet-$stamp");
+    expect(FamilyServer.isSignedIn, true,
+        reason: "согласия ждать не надо: руководитель сам завёл этого человека");
+    expect(FamilyServer.isOwner, false);
+    expect(FamilyServer.isBoundToAccount, true);
+
+    // Пара для перевхода сохранена на устройстве, а не показана человеку.
+    final String deviceLogin =
+        (appStateSettings["familyServerDeviceLogin"] ?? "").toString();
+    final String devicePassword =
+        (appStateSettings["familyServerDevicePassword"] ?? "").toString();
+    expect(deviceLogin.isNotEmpty && devicePassword.isNotEmpty, true);
+
+    // Так себя поведёт устройство через месяц: токен истёк, пароля человек не
+    // знает, приложение входит само.
+    await FamilyServer.login(
+        serverUrl: serverUrl, login: deviceLogin, password: devicePassword);
+    expect(FamilyServer.isSignedIn, true,
+        reason: "сохранённой парой войти не удалось — работник заперт");
+    expect(FamilyServer.currentAccountId, "wallet-$stamp");
+
+    await FamilyServer.signOut();
+
+    // Код работает один раз: подсмотревший его войти уже не сможет.
+    await expectLater(
+      FamilyServer.enterByCode(serverUrl: serverUrl, joinCode: code),
+      throwsA(isA<FamilyServerException>()),
+      reason: "по погашенному коду пустили второй раз",
+    );
   }, skip: serverUrl.isEmpty ? "SERVER_URL не задан" : false);
 }

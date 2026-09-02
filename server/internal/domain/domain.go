@@ -61,10 +61,21 @@ type Account struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 
+	// MemberName — имя работника, которое руководитель вписал, открывая дело.
+	// Человек по коду ничего о себе не сообщает: кто он, решено заранее.
+	MemberName string `json:"memberName"`
+
 	// JoinCode отдаётся только руководителю: это ключ от его бизнеса.
 	JoinCode  string    `json:"joinCode,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+
+	// CodeUsedAt — когда по коду вошли. Пока пусто, код действует; после
+	// первого входа он погашен, и руководитель выдаёт новый, если нужно.
+	CodeUsedAt *time.Time `json:"codeUsedAt,omitempty"`
 }
+
+// CodeIsSpent говорит, что по коду уже вошли и второй раз он не сработает.
+func (a Account) CodeIsSpent() bool { return a.CodeUsedAt != nil }
 
 // SyncFile описывает выложенный устройством файл изменений или резервную копию.
 // Содержимое лежит в файловом хранилище, здесь только метаданные.

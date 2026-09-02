@@ -102,6 +102,12 @@ func (h *Handler) Routes() http.Handler {
 			Post("/auth/register-family", h.registerFamily)
 		api.With(h.limitByIP(h.signInLimiter)).
 			Post("/auth/join-family", h.joinFamily)
+		// Вход работника по коду дела: ни логина, ни пароля он не придумывает.
+		// Считаем его как вход, а не как регистрацию: кода дела не существует,
+		// пока руководитель не открыл дело, и перебирать по этой двери можно
+		// только чужие коды — от этого и защищает счётчик попыток.
+		api.With(h.limitByIP(h.signInLimiter)).
+			Post("/auth/enter-by-code", h.enterByCode)
 		api.With(h.limitByIP(h.signInLimiter)).
 			Post("/auth/login", h.login)
 		api.With(h.limitByIP(h.signInLimiter)).

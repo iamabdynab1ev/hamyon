@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hamyon/struct/databaseGlobal.dart';
@@ -19,6 +20,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 //
 //   flutter test --dart-define=SERVER_URL=http://127.0.0.1:8090
 const String serverUrl = String.fromEnvironment("SERVER_URL");
+
+// Номер для проверки. Логин на сервере уникален, а база между прогонами не
+// чистится: берём случайный, а не производный от времени, иначе два прогона
+// подряд наступали бы друг другу на ноги.
+String testPhone() => (100000000 + Random().nextInt(900000000)).toString();
 
 void main() {
   setUp(() async {
@@ -47,7 +53,7 @@ void main() {
     await FamilyServer.registerFamily(
       serverUrl: serverUrl,
       familyName: "Проверка",
-      login: "devices-$stamp@example.com",
+      login: testPhone(),
       name: "Хозяин",
       password: "parol12345",
     );

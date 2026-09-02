@@ -47,7 +47,7 @@ func TestRegisterWithoutAFamilyName(t *testing.T) {
 	handler := newTestHandler(t)
 
 	response := do(t, handler.Routes(), http.MethodPost, "/api/v1/auth/register-family",
-		`{"login":"papa","name":"Папа","password":"parol1234"}`, nil)
+		`{"login":"501234567","name":"Папа","password":"parol1234"}`, nil)
 
 	// Без базы дальше проверки ввода запрос не пройдёт, но 400 означал бы, что
 	// имя семьи всё ещё требуется.
@@ -59,9 +59,14 @@ func TestRegisterWithoutAFamilyName(t *testing.T) {
 func TestRegisterStillChecksTheRest(t *testing.T) {
 	cases := map[string]string{
 		"no login":       `{"name":"Папа","password":"parol1234"}`,
-		"no name":        `{"login":"papa","password":"parol1234"}`,
-		"short password": `{"login":"papa","name":"Папа","password":"korotko"}`,
-		"long family":    `{"familyName":"` + strings.Repeat("a", 101) + `","login":"papa","name":"Папа","password":"parol1234"}`,
+		"no name":        `{"login":"501234567","password":"parol1234"}`,
+		"short password": `{"login":"501234567","name":"Папа","password":"korotko"}`,
+		"long family":    `{"familyName":"` + strings.Repeat("a", 101) + `","login":"501234567","name":"Папа","password":"parol1234"}`,
+		// Регистрация с паролем идёт только по номеру: у кого есть почта, тот
+		// входит через Google, и вторая запись с паролем ему не нужна.
+		"email instead of a phone": `{"login":"papa@example.com","name":"Папа","password":"parol1234"}`,
+		"too few digits":           `{"login":"50123456","name":"Папа","password":"parol1234"}`,
+		"someone else's country":   `{"login":"79261234567","name":"Папа","password":"parol1234"}`,
 	}
 
 	for name, body := range cases {

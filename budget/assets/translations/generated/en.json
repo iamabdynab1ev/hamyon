@@ -1331,7 +1331,7 @@
   "srv-owner-only-move": "Only the owner can move people between businesses",
   "account-member-name": "Worker's full name",
   "account-member-name-description": "Who will run this business. They sign in with a code — no registration needed. Leave empty if the account is only yours.",
-  "by-code": "By code",
+  "by-code": "I am a worker",
   "by-code-explanation": "Your manager gave you a code — enter it. You do not need to register: your name and your business are already set. The code works once, on this phone.",
   "enter": "Enter",
   "account-member": "Worker",
@@ -1340,5 +1340,7 @@
   "disable": "Disable",
   "enable": "Enable",
   "srv-member-name-required": "Enter the worker's name",
-  "srv-member-name-too-long": "The worker's name is too long"
+  "srv-member-name-too-long": "The worker's name is too long",
+  "phone-number": "Phone number",
+  "srv-login-must-be-phone": "Sign up with your phone number — nine digits after +992"
 }

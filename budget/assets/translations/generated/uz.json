@@ -1331,7 +1331,7 @@
   "srv-owner-only-move": "Odamlarni ishlar orasida faqat rahbar ko‘chiradi",
   "account-member-name": "Xodimning ism-familiyasi",
   "account-member-name-description": "Bu ishni kim yuritadi. U kod bilan kiradi — roʻyxatdan oʻtishi shart emas. Hisob faqat sizniki boʻlsa, boʻsh qoldiring.",
-  "by-code": "Kod bilan",
+  "by-code": "Men xodimman",
   "by-code-explanation": "Rahbaringiz sizga kod berdi — uni kiriting. Roʻyxatdan oʻtish shart emas: ismingiz va ishingiz allaqachon koʻrsatilgan. Kod bir marta, shu telefonda ishlaydi.",
   "enter": "Kirish",
   "account-member": "Xodim",
@@ -1340,5 +1340,7 @@
   "disable": "Kirishni yopish",
   "enable": "Kirishni ochish",
   "srv-member-name-required": "Xodimning ismini kiriting",
-  "srv-member-name-too-long": "Xodimning ismi juda uzun"
+  "srv-member-name-too-long": "Xodimning ismi juda uzun",
+  "phone-number": "Telefon raqami",
+  "srv-login-must-be-phone": "Telefon raqami bilan roʻyxatdan oʻting — +992 dan keyin toʻqqiz raqam"
 }

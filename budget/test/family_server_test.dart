@@ -5,11 +5,17 @@
 
 import 'package:hamyon/struct/familyServer.dart';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:hamyon/struct/databaseGlobal.dart';
 import 'package:hamyon/struct/settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+// Номер для проверки. Логин на сервере уникален, а база между прогонами не
+// чистится: берём случайный, а не производный от времени, иначе два прогона
+// подряд наступали бы друг другу на ноги.
+String testPhone() => (100000000 + Random().nextInt(900000000)).toString();
 
 void main() {
   final String serverUrl =
@@ -51,7 +57,7 @@ void main() {
     final FamilySession owner = await FamilyServer.registerFamily(
       serverUrl: serverUrl,
       familyName: "Оила $stamp",
-      login: "owner-$stamp@example.com",
+      login: testPhone(),
       name: "Папа",
       password: "parol12345",
     );
@@ -124,7 +130,7 @@ void main() {
     await FamilyServer.registerFamily(
       serverUrl: serverUrl,
       familyName: "Оила $stamp",
-      login: "vyhod-$stamp@example.com",
+      login: testPhone(),
       name: "Папа",
       password: "parol12345",
     );
@@ -159,11 +165,12 @@ void main() {
   // бы не чтение кода, а то, что второй раз по нему не пускают.
   test("код дела принимается, как бы его ни записали", () async {
     final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
+    final String boss = testPhone();
 
     await FamilyServer.registerFamily(
       serverUrl: serverUrl,
       familyName: "Оила $stamp",
-      login: "zapis-$stamp@example.com",
+      login: boss,
       name: "Папа",
       password: "parol12345",
     );
@@ -188,11 +195,10 @@ void main() {
       expect(worker.accountId, "wallet-$stamp-$index",
           reason: "код, записанный ${entry.key}, не принят");
 
+      // Возвращаемся руководителем: следующее дело открывает он.
       await FamilyServer.signOut();
       await FamilyServer.login(
-          serverUrl: serverUrl,
-          login: "zapis-$stamp@example.com",
-          password: "parol12345");
+          serverUrl: serverUrl, login: boss, password: "parol12345");
     }
 
     await FamilyServer.signOut();
@@ -204,7 +210,7 @@ void main() {
   // работать: сервер выдаёт ему новый токен взамен оборванного.
   test("смена пароля обрывает прежний доступ, но не свой", () async {
     final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
-    final String login = "smena-$stamp@example.com";
+    final String login = testPhone();
 
     await FamilyServer.registerFamily(
       serverUrl: serverUrl,
@@ -252,7 +258,7 @@ void main() {
     await FamilyServer.registerFamily(
       serverUrl: serverUrl,
       familyName: "Дело $stamp",
-      login: "boss-$stamp@example.com",
+      login: testPhone(),
       name: "Руководитель",
       password: "parol12345",
     );

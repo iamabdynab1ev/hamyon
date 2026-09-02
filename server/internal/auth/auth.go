@@ -189,7 +189,54 @@ func significantOnly(code string) string {
 	return letters.String()
 }
 
+// phoneCountryCode — код Таджикистана, и он не спрашивается: человек вводит
+// только свои девять цифр. Номер хранится и сравнивается в одном виде —
+// 992XXXXXXXXX, без плюса, пробелов и дефисов.
+//
+// Приводить обязательно: логин на сервере уникален, и записав номер при
+// регистрации как «+992 90 123 45 67», а при входе как «901234567», человек
+// оказался бы двумя разными людьми — вторым, которого не существует.
+const phoneCountryCode = "992"
+const phoneLocalDigits = 9
+
+// NormalizePhone приводит номер к виду 992XXXXXXXXX. Пустая строка означает,
+// что это не номер: тогда логин — почта из Google или ключ устройства, и
+// трогать его нельзя.
+func NormalizePhone(raw string) string {
+	digits := make([]rune, 0, len(raw))
+	for _, symbol := range strings.TrimSpace(raw) {
+		switch {
+		case symbol >= '0' && symbol <= '9':
+			digits = append(digits, symbol)
+		case symbol == '+' || symbol == ' ' || symbol == '-' ||
+			symbol == '(' || symbol == ')':
+			// Разделители, которыми номер пишут на бумаге и в переписке.
+		default:
+			// Буква или что угодно ещё — это не номер.
+			return ""
+		}
+	}
+
+	switch {
+	case len(digits) == phoneLocalDigits:
+		return phoneCountryCode + string(digits)
+	case len(digits) == len(phoneCountryCode)+phoneLocalDigits &&
+		strings.HasPrefix(string(digits), phoneCountryCode):
+		return string(digits)
+	}
+	return ""
+}
+
+// IsPhoneLogin говорит, что логин — это номер в нашем виде.
+func IsPhoneLogin(login string) bool { return NormalizePhone(login) == login && login != "" }
+
+// NormalizeLogin приводит логин к тому виду, в котором он лежит на сервере.
+// Номер — к цифрам, всё остальное — к строчным: почту диктуют и пишут
+// вперемешку регистрами, а искать надо одно и то же.
 func NormalizeLogin(login string) string {
+	if phone := NormalizePhone(login); phone != "" {
+		return phone
+	}
 	return strings.ToLower(strings.TrimSpace(login))
 }
 

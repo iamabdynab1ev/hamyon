@@ -42,6 +42,7 @@ const Map<String, String> _serverErrorKeys = {
   "login and recoveryCode are required": "srv-login-and-recovery-required",
   "memberName is required": "srv-member-name-required",
   "memberName is too long": "srv-member-name-too-long",
+  "login must be a phone number": "srv-login-must-be-phone",
   "login is required": "srv-login-required",
   "login is too long": "srv-login-too-long",
   "malformed request body": "srv-bad-request",

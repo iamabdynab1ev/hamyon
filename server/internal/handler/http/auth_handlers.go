@@ -55,6 +55,14 @@ func (h *Handler) registerFamily(w http.ResponseWriter, r *http.Request) {
 	if !validCredentials(w, req.Login, req.Password, req.Name) {
 		return
 	}
+	// Регистрация с паролем — только по номеру. Почта здесь не нужна: у кого
+	// она есть, тот входит через Google, и заводить ему вторую запись с
+	// паролем незачем. А проверять надо здесь, а не только в приложении: до
+	// сервера дойдёт что угодно.
+	if auth.NormalizePhone(req.Login) == "" {
+		writeError(w, http.StatusBadRequest, "login must be a phone number")
+		return
+	}
 	familyName := strings.TrimSpace(req.FamilyName)
 	if familyName == "" {
 		familyName = strings.TrimSpace(req.Name)

@@ -14,6 +14,7 @@ import 'package:hamyon/widgets/navigationSidebar.dart';
 import 'package:hamyon/widgets/openBottomSheet.dart';
 import 'package:hamyon/widgets/googleSignInButton.dart';
 import 'package:hamyon/widgets/openSnackbar.dart';
+import 'package:hamyon/widgets/phoneInput.dart';
 import 'package:hamyon/widgets/settingsContainers.dart';
 import 'package:hamyon/widgets/textInput.dart';
 import 'package:hamyon/widgets/textWidgets.dart';
@@ -194,7 +195,7 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
   // Возврат доступа по коду восстановления. Клиенту сюда не надо: ему пароль
   // задаёт тот, кто его пригласил, и об этом здесь сказано.
   Future<void> recover() async {
-    String recoveryLogin = login;
+    String recoveryLogin = "";
     String recoveryCode = "";
     String freshPassword = "";
 
@@ -206,12 +207,7 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextInput(
-              labelText: "login-placeholder".tr(),
-              initialValue: recoveryLogin,
-              onChanged: (value) => recoveryLogin = value,
-              icon: Icons.alternate_email_rounded,
-            ),
+            PhoneInput(onChanged: (value) => recoveryLogin = value),
             const SizedBox(height: 10),
             TextInput(
               labelText: "recovery-code".tr(),
@@ -358,11 +354,10 @@ class _FamilyServerSignInFormState extends State<FamilyServerSignInForm> {
             const SizedBox(height: 10),
           ],
           if (isByCode == false) ...[
-            TextInput(
-              labelText: "login-placeholder".tr(),
-              onChanged: (value) => login = value,
-              icon: Icons.alternate_email_rounded,
-            ),
+            // Номер, а не почта. У кого есть почта, тот входит через Google —
+            // заводить ему вторую запись с паролем незачем, а кто входит с
+            // паролем, тот делает это по своему номеру.
+            PhoneInput(onChanged: (value) => login = value),
             const SizedBox(height: 10),
             TextInput(
               labelText: "password".tr(),
